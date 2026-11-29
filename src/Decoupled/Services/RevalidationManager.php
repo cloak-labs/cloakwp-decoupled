@@ -28,26 +28,62 @@ final class RevalidationManager
 
   public function boot(): void
   {
-    foreach ($this->allFrontends() as $frontend) {
-      if ($frontend->getSettings('revalidateEntriesOnSave') !== true) {
-        continue;
-      }
+    $onSave = array_filter(
+      $this->allFrontends(),
+      static fn(Frontend $frontend): bool => $frontend->getSettings('revalidateEntriesOnSave') === true,
+    );
+
+    if ($onSave !== []) {
+      // Capture the public permalink while its original slug, parent, and terms still exist.
+      $previous = [];
+      $remember = static function ($postId) use (&$previous): void {
+        $post = get_post($postId);
+        if (($post->post_status ?? null) === 'publish') {
+          $path = wp_parse_url(get_permalink($post), PHP_URL_PATH);
+          if (is_string($path) && $path !== '') {
+            $previous[$postId] = $path;
+          }
+        }
+      };
+      add_action('pre_post_update', $remember);
+      add_action('before_delete_post', $remember);
+
+      $send = function (int $postId, array $paths) use ($onSave): void {
+        foreach ($onSave as $frontend) {
+          if (apply_filters('cloakwp/decoupled/revalidate_on_save', true, $frontend, $postId)) {
+            $this->revalidate($frontend, $paths);
+          }
+        }
+      };
 
       // The REST editor persists meta and additional fields after save_post.
-      add_action('wp_after_insert_post', function ($postId, $post) use ($frontend): void {
+      add_action('wp_after_insert_post', function ($postId, $post) use (&$previous, $send): void {
+        $oldPath = $previous[$postId] ?? null;
+        unset($previous[$postId]);
         if (
           wp_is_post_revision($postId)
           || wp_is_post_autosave($postId)
           || (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE)
           || (defined('DOING_AJAX') && DOING_AJAX)
           || (($post->post_status ?? null) === 'auto-draft')
-          || !apply_filters('cloakwp/decoupled/revalidate_on_save', true, $frontend, (int) $postId)
         ) {
           return;
         }
 
-        $this->revalidate($frontend, [(int) $postId]);
+        $paths = $oldPath === null ? [] : [$oldPath];
+        if ($paths === [] || $post->post_status === 'publish') {
+          $paths[] = (int) $postId;
+        }
+        $send((int) $postId, $paths);
       }, 10, 2);
+
+      add_action('after_delete_post', function ($postId) use (&$previous, $send): void {
+        if (isset($previous[$postId])) {
+          $path = $previous[$postId];
+          unset($previous[$postId]);
+          $send((int) $postId, [$path]);
+        }
+      });
     }
 
     add_action(self::CRON_HOOK, [$this, 'processRetryQueue']);
