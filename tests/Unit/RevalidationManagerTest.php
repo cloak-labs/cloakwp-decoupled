@@ -139,6 +139,24 @@ final class RevalidationManagerTest extends TestCase
     );
   }
 
+  public function testRenameAndDeleteRefreshTheFormerPublishedPath(): void
+  {
+    $frontend = Frontend::make('web', 'https://web.test')->authSecret('secret')->revalidateEntriesOnSave();
+    $this->manager($frontend)->boot();
+    $post = WpStubs::$posts[100] = (object) [
+      'ID' => 100, 'post_status' => 'publish', 'permalink' => 'https://web.test/old/',
+    ];
+    WpStubs::runAction('pre_post_update', 100);
+    $post->permalink = 'https://web.test/new/';
+    WpStubs::runAction('wp_after_insert_post', 100, $post, true);
+    WpStubs::runAction('before_delete_post', 100, $post);
+    unset(WpStubs::$posts[100]);
+    WpStubs::runAction('after_delete_post', 100, $post);
+    $this->assertCount(2, WpStubs::$remoteRequests);
+    $this->assertSame(['/old', '/new'], json_decode(WpStubs::$remoteRequests[0]['args']['body'], true)['paths']);
+    $this->assertSame(['/new'], json_decode(WpStubs::$remoteRequests[1]['args']['body'], true)['paths']);
+  }
+
   public function testEditorSaveRevalidatesOnceAfterMetadataIsStored(): void
   {
     $frontend = Frontend::make('web', 'https://web.test')->authSecret('secret')->revalidateEntriesOnSave();
