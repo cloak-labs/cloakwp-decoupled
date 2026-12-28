@@ -32,6 +32,46 @@ final class BlockPreviewPreloadProvider implements ServiceProvider
 
     add_action('enqueue_block_editor_assets', [self::class, 'enqueue'], 11);
     add_action('wp_ajax_' . self::ACTION, [$this, 'respond']);
+    add_action('wp_ajax_acf/ajax/fetch-block', [self::class, 'prepareForm'], 5);
+  }
+
+  /** ACF owns nonce, post and context permissions, validation and form rendering. */
+  public static function prepareForm(): void
+  {
+    if (($_POST['cloakwp_deferred_form'] ?? null) !== '1'
+      || ($_POST['query'] ?? null) !== ['form' => 'true']
+      || !is_string($_POST['block'] ?? null)) {
+      return;
+    }
+
+    $block = json_decode(wp_unslash($_POST['block']), true);
+    $data = $block['data'] ?? null;
+    if (!is_array($data) || !self::hasSavedReferences($data)) {
+      return;
+    }
+
+    AcfPerformanceProvider::indexFields();
+    add_filter('cloakwp/acf/inner_blocks/form_layouts', static function (?array $names, array $field) use ($data) {
+      return ValueAwareFieldLoading::run($data, static fn() =>
+        apply_filters('cloakwp/acf/inner_blocks/load_layouts', true, $field)
+          ? apply_filters('cloakwp/acf/inner_blocks/required_layouts', $names, $field) : []);
+    }, 10, 2);
+  }
+
+  // Serialized edits use field keys directly. Only saved attributes carry
+  // the name-to-key references needed to identify populated layouts.
+  private static function hasSavedReferences(array $data): bool
+  {
+    $found = false;
+    foreach ($data as $name => $value) {
+      if (acf_is_field_key($name)) {
+        return false;
+      }
+      if (is_string($name) && str_starts_with($name, '_') && is_string($value) && str_starts_with($value, 'field_')) {
+        $found = true;
+      }
+    }
+    return $found;
   }
 
   public static function enqueue(): void
@@ -60,7 +100,7 @@ JS);
     $assets = new PluginAssets();
     $script = 'js/block-preview-preload.js';
     wp_enqueue_script('cloakwp-block-preloads', $assets->url($script),
-      ['acf-blocks', 'wp-hooks', 'wp-element'], (string) filemtime($assets->path($script)), true);
+      ['acf-blocks', 'jquery', 'wp-hooks', 'wp-element'], (string) filemtime($assets->path($script)), true);
   }
 
   public function respond(): void

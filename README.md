@@ -252,7 +252,17 @@ CMS::getInstance()->withProviders([
 ]);
 ```
 
-Other projects keep the default ACF behavior.
+Selecting a deferred block starts ACF’s authenticated form request immediately.
+The editor reuses the mounted preview and passes the form to ACF when its
+typing delay expires. A changed block or a failed request uses ACF’s usual
+fetch. In ACF 6.8, deferred forms with grid switches use the two equal CSS
+columns to size labels. Other fields keep ACF’s sizing behavior.
+
+With [lazy InnerBlocks templates](https://github.com/cloak-labs/acf-abstractions/blob/dev/docs/inner-blocks.md#editor-templates),
+WordPress only builds controls for saved layouts. Editors still get every
+choice in the Add block menu. Use `lazyTemplates(false)` on fields that
+require complete definitions upfront. Sites without this provider keep
+the default ACF behavior.
 
 The provider requires ACF block preloading and the block parser’s value-aware
 field loader. New blocks, repeated copies with identical saved attributes,
