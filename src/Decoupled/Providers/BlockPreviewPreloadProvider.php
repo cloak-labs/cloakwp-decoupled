@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace CloakWP\Decoupled\Providers;
 
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
+use CloakWP\Decoupled\Blocks\SavedBlockForm;
 use CloakWP\Decoupled\Blocks\SavedBlockPreviews;
 use CloakWP\Decoupled\CMS;
 use CloakWP\Decoupled\Support\PluginAssets;
 
-/** Opt in per site. Only saved CloakWP previews can share a request. */
+/** Only saved CloakWP iframe previews can share a request. */
 final class BlockPreviewPreloadProvider implements ServiceProvider
 {
   private const ACTION = 'cloakwp_block_previews';
@@ -26,59 +27,46 @@ final class BlockPreviewPreloadProvider implements ServiceProvider
   public function boot(CMS $cms): void
   {
     if (!function_exists('acf_get_block_validation_state') || !acf_get_setting('preload_blocks')
-      || !is_callable([ValueAwareFieldLoading::class, 'run'])) {
+      || !is_callable([ValueAwareFieldLoading::class, 'run'])
+      || !function_exists('acf_current_user_can_edit_post')
+      || !str_starts_with((string) acf_get_setting('version'), '6.8.')) {
       return;
     }
 
     add_action('enqueue_block_editor_assets', [self::class, 'enqueue'], 11);
     add_action('wp_ajax_' . self::ACTION, [$this, 'respond']);
-    add_action('wp_ajax_acf/ajax/fetch-block', [self::class, 'prepareForm'], 5);
+    add_action('wp_ajax_cloakwp_block_form', [self::class, 'form']);
   }
 
-  /** ACF owns nonce, post and context permissions, validation and form rendering. */
-  public static function prepareForm(): void
+  public static function form(): void
   {
-    if (($_POST['cloakwp_deferred_form'] ?? null) !== '1'
-      || ($_POST['query'] ?? null) !== ['form' => 'true']
-      || !is_string($_POST['block'] ?? null)) {
-      return;
+    $postId = filter_var($_POST['post_id'] ?? null, FILTER_VALIDATE_INT);
+    $name = $_POST['block_name'] ?? null;
+    $key = $_POST['saved'] ?? null;
+    $id = $_POST['clientId'] ?? null;
+    if (!acf_verify_ajax() || !$postId || $postId < 1 || !acf_current_user_can_edit_post($postId)) {
+      wp_send_json_error(null, 403);
+    }
+    if (!is_string($key) || !is_string($name) || !is_string($id)
+      || !preg_match('/^[a-zA-Z0-9_-]+$/D', $id)) {
+      wp_send_json_error(null, 400);
     }
 
-    $block = json_decode(wp_unslash($_POST['block']), true);
-    $data = $block['data'] ?? null;
-    if (!is_array($data) || !self::hasSavedReferences($data)) {
-      return;
+    $post = get_post($postId);
+    $attributes = $post ? SavedBlockPreviews::find($post, $key, $name) : null;
+    if (!$attributes) {
+      // Another editor may have saved a different version since the preview.
+      wp_send_json_error(null, 409);
     }
 
-    AcfPerformanceProvider::indexFields();
-    add_filter('cloakwp/acf/inner_blocks/form_layouts', static function (?array $names, array $field) use ($data) {
-      return ValueAwareFieldLoading::run($data, static fn() =>
-        apply_filters('cloakwp/acf/inner_blocks/load_layouts', true, $field)
-          ? apply_filters('cloakwp/acf/inner_blocks/required_layouts', $names, $field) : []);
-    }, 10, 2);
-  }
-
-  // Serialized edits use field keys directly. Only saved attributes carry
-  // the name-to-key references needed to identify populated layouts.
-  private static function hasSavedReferences(array $data): bool
-  {
-    $found = false;
-    foreach ($data as $name => $value) {
-      if (acf_is_field_key($name)) {
-        return false;
-      }
-      if (is_string($name) && str_starts_with($name, '_') && is_string($value) && str_starts_with($value, 'field_')) {
-        $found = true;
-      }
-    }
-    return $found;
+    SavedBlockForm::send($post, $attributes, $id);
   }
 
   public static function enqueue(): void
   {
     $post = get_post();
     if (!$post || !acf_is_block_editor() || !current_user_can('edit_post', $post->ID)
-      || !str_contains($post->post_content, '<!-- wp:acf/')) {
+      || !SavedBlockPreviews::supports($post)) {
       return;
     }
 
@@ -100,7 +88,7 @@ JS);
     $assets = new PluginAssets();
     $script = 'js/block-preview-preload.js';
     wp_enqueue_script('cloakwp-block-preloads', $assets->url($script),
-      ['acf-blocks', 'jquery', 'wp-hooks', 'wp-element'], (string) filemtime($assets->path($script)), true);
+      ['acf-blocks', 'jquery', 'wp-data', 'wp-block-editor', 'wp-notices'], (string) filemtime($assets->path($script)), true);
   }
 
   public function respond(): void

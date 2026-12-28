@@ -15,6 +15,7 @@ use CloakWP\Decoupled\Contracts\MenuRepository;
 use CloakWP\Decoupled\Media\ImageFormatter;
 use CloakWP\Decoupled\Providers\AcfPostFiltersProvider;
 use CloakWP\Decoupled\Providers\AcfPerformanceProvider;
+use CloakWP\Decoupled\Providers\BlockPreviewPreloadProvider;
 use CloakWP\Decoupled\Providers\BlockParserProvider;
 use CloakWP\Decoupled\Providers\ConfiguredResourcesProvider;
 use CloakWP\Decoupled\Providers\CorsProvider;
@@ -651,6 +652,7 @@ final class CMS implements FrontendResolver
   {
     return [
       new AcfPerformanceProvider(),
+      new BlockPreviewPreloadProvider(),
       new ConfiguredResourcesProvider(),
       new EditorAssetsProvider(),
       new RestEndpointsProvider(),

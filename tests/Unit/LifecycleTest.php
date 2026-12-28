@@ -6,6 +6,7 @@ namespace CloakWP\Decoupled\Tests\Unit;
 
 use CloakWP\Decoupled\CMS;
 use CloakWP\Decoupled\Frontend;
+use CloakWP\Decoupled\Providers\BlockPreviewPreloadProvider;
 use CloakWP\Decoupled\Providers\ServiceProvider;
 use CloakWP\Decoupled\Tests\WpStubs;
 use Inpsyde\WpContext;
@@ -37,6 +38,19 @@ final class LifecycleTest extends TestCase
     $this->assertSame($scheduledActions, count(WpStubs::$actions));
     $this->assertSame([$asset], $cms->configuredAssets());
     $this->assertSame([$block], $cms->configuredBlocks());
+  }
+
+  public function testPreviewPreloadingIsADefaultProviderThatSitesCanReplaceOrRemove(): void
+  {
+    $cms = CMS::getInstance(WpContext::new()->force(WpContext::CORE));
+    $providers = static fn() => array_values(array_filter($cms->providers(),
+      static fn($provider) => $provider instanceof BlockPreviewPreloadProvider));
+    $this->assertCount(1, $providers());
+    $custom = new BlockPreviewPreloadProvider(['acf/hero']);
+    $cms->replaceProvider(BlockPreviewPreloadProvider::class, $custom);
+    $this->assertSame([$custom], $providers());
+    $cms->removeProvider(BlockPreviewPreloadProvider::class);
+    $this->assertSame([], $providers());
   }
 
   public function testAllProvidersRegisterBeforeAnyProviderBoots(): void

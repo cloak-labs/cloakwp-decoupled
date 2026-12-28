@@ -230,45 +230,55 @@ Replace the formatter with `useImageFormatter()`.
 
 ## Preloading saved block previews
 
-Sites that use CloakWP iframe previews with ACF v3 can start one request while
-Gutenberg loads. Add this provider to the existing CMS configuration.
+Decoupled preloads saved CloakWP iframe previews by default on ACF Pro 6.8
+with v3 blocks, block preloading and the value-aware block parser. Gutenberg
+starts one authenticated request for eligible previews. WordPress reads the
+saved post, checks edit permission and signs each iframe.
+
+Forms load on first selection. To have a frequently edited block ready on
+page open, replace the provider before the CMS boots. A large form in this
+request can delay every preview.
 
 ```php
 use CloakWP\Decoupled\Providers\BlockPreviewPreloadProvider;
 
-CMS::getInstance()->withProviders([BlockPreviewPreloadProvider::class]);
-```
-
-The request requires the editor’s nonce and permission to edit the post.
-WordPress reads the saved blocks, validates their fields and returns signed
-iframe previews. ACF loads the full form when the editor first selects a block.
-To include a frequently edited form in the same request, pass the block name
-when registering the provider. Measure the cost first. A large form can delay
-every preview on the page.
-
-```php
-CMS::getInstance()->withProviders([
+CMS::getInstance()->replaceProvider(
+  BlockPreviewPreloadProvider::class,
   new BlockPreviewPreloadProvider(preloadForms: ['acf/hero']),
-]);
+);
 ```
 
-Selecting a deferred block starts ACF’s authenticated form request immediately.
-The editor reuses the mounted preview and passes the form to ACF when its
-typing delay expires. A changed block or a failed request uses ACF’s usual
-fetch. In ACF 6.8, deferred forms with grid switches use the two equal CSS
-columns to size labels. Other fields keep ACF’s sizing behavior.
+To keep ACF’s normal requests for a site, call
+`CMS::getInstance()->removeProvider(BlockPreviewPreloadProvider::class)`.
+Other ACF versions, custom callbacks, identical saved copies, post-meta
+blocks, automatic inline editing and query loops keep native handling.
+A failed or late preview batch leaves ACF in control.
+
+### Opening a saved form
+
+The editor sends the post, saved block identifier, block name and current
+client ID to `cloakwp_block_form`. The handler checks ACF’s nonce and post
+permissions, finds the single matching block in the current saved post and
+renders ACF controls. The browser never supplies the field schema or values
+to this endpoint.
+
+When a repeater or flexible content field follows independent controls,
+the response sends those controls first. Both parts travel in one request
+as newline-delimited JSON. Servers that buffer the response deliver both
+parts together. Compression depends on the host and browser. ACF initializes
+each section and serializes edits once the complete form is available.
+Opening an unchanged form avoids an extra validation request. Subsequent
+edits still use native ACF validation and the existing preview iframe.
+
+A stale block or a failed stream falls back to ACF. On an interrupted stream,
+the editor keeps the fields already mounted. When upgrading ACF, check the
+preload format, expanded editor, switch widths and early edits before
+enabling this integration for the new version.
 
 With [lazy InnerBlocks templates](https://github.com/cloak-labs/acf-abstractions/blob/dev/docs/inner-blocks.md#editor-templates),
-WordPress only builds controls for saved layouts. Editors still get every
-choice in the Add block menu. Use `lazyTemplates(false)` on fields that
-require complete definitions upfront. Sites without this provider keep
-the default ACF behavior.
-
-The provider requires ACF block preloading and the block parser’s value-aware
-field loader. New blocks, repeated copies with identical saved attributes,
-query loops, custom callbacks and post-meta blocks use ACF’s usual requests.
-If the preload fails or ACF has already started fetching, the editor continues
-without it.
+the Add block menu retains every choice. Unused layouts load their controls
+on first Add. Use `lazyTemplates(false)` for fields that require complete
+definitions up front.
 
 If the frontend redirects to a trailing slash, configure the canonical path
 with `->blockPreviewPath('preview-block', trailingSlash: true)` to skip a

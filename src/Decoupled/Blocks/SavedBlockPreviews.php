@@ -13,20 +13,22 @@ use WP_Post;
 /** Build ACF v3 preload entries in the authenticated editor request. */
 final class SavedBlockPreviews
 {
+  public static function supports(WP_Post $post): bool
+  {
+    // Avoid even the preload script on pages that have no CloakWP previews.
+    preg_match_all('/<!-- wp:(acf\/[a-z0-9-]+) /', $post->post_content, $names);
+    foreach (array_unique($names[1]) as $name) {
+      if (self::supportedType($name)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** @param list<string> $preloadForms */
   public static function forPost(WP_Post $post, array $preloadForms = []): array
   {
-    $context = ['postType' => $post->post_type, 'postId' => $post->ID];
-    $unique = [];
-    foreach (self::blocks(parse_blocks($post->post_content)) as $parsed) {
-      $wp = new WP_Block($parsed, $context);
-      $attrs = $wp->attributes;
-      $attrs['name'] = $parsed['blockName'];
-      $id = acf_get_block_id($attrs, $wp->context);
-      // Identical saved blocks need separate signed keys from native ACF.
-      $unique[$id] = array_key_exists($id, $unique) ? null : [$attrs, $wp];
-    }
-
+    $unique = self::index($post);
     $previews = [];
     $previous = $GLOBALS['post'] ?? null;
     try {
@@ -56,6 +58,31 @@ final class SavedBlockPreviews
     }
   }
 
+  /** Look up the exact saved instance again. Never render fields from client-supplied attributes. */
+  public static function find(WP_Post $post, string $id, string $name): ?array
+  {
+    $attributes = self::index($post, $name)[$id][0] ?? null;
+    return $attributes && $attributes['name'] === $name ? $attributes : null;
+  }
+
+  private static function index(WP_Post $post, ?string $name = null): array
+  {
+    $context = ['postType' => $post->post_type, 'postId' => $post->ID];
+    $unique = [];
+    foreach (self::blocks(parse_blocks($post->post_content)) as $parsed) {
+      if ($name !== null && $name !== $parsed['blockName']) {
+        continue;
+      }
+      $wp = new WP_Block($parsed, $context);
+      $attrs = $wp->attributes;
+      $attrs['name'] = $parsed['blockName'];
+      $id = acf_get_block_id($attrs, $wp->context);
+      // Identical saved blocks need separate signed keys from native ACF.
+      $unique[$id] = array_key_exists($id, $unique) ? null : [$attrs, $wp];
+    }
+    return $unique;
+  }
+
   private static function blocks(array $blocks): iterable
   {
     foreach ($blocks as $block) {
@@ -68,13 +95,18 @@ final class SavedBlockPreviews
         || empty($block['attrs']['data']) || !is_array($block['attrs']['data'])) {
         continue;
       }
-      $type = acf_get_block_type($name);
-      if (($type['render_callback'] ?? null) === [CMS::getInstance(), 'renderBlockIframePreview']
-        && ($type['acf_block_version'] ?? 0) === 3 && ($type['render_preview'] ?? true)
-        && empty($type['use_post_meta']) && empty($type['auto_inline_editing'])) {
+      if (self::supportedType($name)) {
         yield $block;
       }
     }
+  }
+
+  private static function supportedType(string $name): bool
+  {
+    $type = acf_get_block_type($name);
+    return ($type['render_callback'] ?? null) === [CMS::getInstance(), 'renderBlockIframePreview']
+      && ($type['acf_block_version'] ?? 0) === 3 && ($type['render_preview'] ?? true)
+      && empty($type['use_post_meta']) && empty($type['auto_inline_editing']);
   }
 
   private static function render(array $attrs, int $postId, WP_Block $wp): ?array
@@ -86,6 +118,10 @@ final class SavedBlockPreviews
       acf_setup_meta($block['data'], $block['id'], true);
       try {
         $entry['validation'] = acf_get_block_validation_state($block, false, false, true);
+        if (empty($entry['validation']['valid'])) {
+          // Native ACF owns the initial field errors and expanded editor focus.
+          return null;
+        }
       } finally {
         acf_reset_meta($block['id']);
       }
@@ -109,6 +145,10 @@ final class SavedBlockPreviews
     // ACF replaces the saved hash with the live block's client ID.
     $tags->set_attribute('data-cloakwp-deferred-form', $attrs['id']);
     $entry['html'] = $tags->get_updated_html();
+    // ACF uses these headings to expose the expanded editor. Keep the tree
+    // of subfields, choices and conditional rules on the server.
+    $entry['fields'] = array_map(static fn($field) => array_intersect_key($field,
+      ['name' => true, 'type' => true, 'label' => true]), acf_get_block_fields($block));
     return $entry;
   }
 }
