@@ -10,6 +10,7 @@
     "cloakwp/hook-modifiers": "dev-main",
     "cloakwp/virtual-fields": "dev-main",
     "composer/installers": "^2.2",
+    "crosswind/wordpress": "^0.1.0",
     "inpsyde/wp-context": "^1.5"
   },
   "require-dev": {

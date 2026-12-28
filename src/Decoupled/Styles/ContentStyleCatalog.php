@@ -7,8 +7,6 @@ namespace CloakWP\Decoupled\Styles;
 use CloakWP\Decoupled\CMS;
 use Crosswind\WordPress\Catalog;
 
-require_once dirname(__DIR__, 5) . '/crosswind/packages/wordpress/src/Catalog.php';
-
 /**
  * Cloak registration of the Crosswind WordPress catalog.
  * Passes Cloak's block parser so reusable blocks expand the way the frontend sees them.
