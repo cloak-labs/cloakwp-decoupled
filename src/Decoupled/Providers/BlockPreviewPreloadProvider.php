@@ -14,6 +14,11 @@ final class BlockPreviewPreloadProvider implements ServiceProvider
 {
   private const ACTION = 'cloakwp_block_previews';
 
+  /** @param list<string> $preloadForms Block types whose fields should be ready on first selection. */
+  public function __construct(private readonly array $preloadForms = [])
+  {
+  }
+
   public function register(CMS $cms): void
   {
   }
@@ -26,7 +31,7 @@ final class BlockPreviewPreloadProvider implements ServiceProvider
     }
 
     add_action('enqueue_block_editor_assets', [self::class, 'enqueue'], 11);
-    add_action('wp_ajax_' . self::ACTION, [self::class, 'respond']);
+    add_action('wp_ajax_' . self::ACTION, [$this, 'respond']);
   }
 
   public static function enqueue(): void
@@ -58,7 +63,7 @@ JS);
       ['acf-blocks', 'wp-hooks', 'wp-element'], (string) filemtime($assets->path($script)), true);
   }
 
-  public static function respond(): void
+  public function respond(): void
   {
     $id = absint($_POST['post'] ?? 0);
     check_ajax_referer(self::ACTION . $id);
@@ -68,6 +73,6 @@ JS);
     }
 
     // Never accept block attributes, callbacks or preview URLs from the request.
-    wp_send_json_success(SavedBlockPreviews::forPost($post));
+    wp_send_json_success(SavedBlockPreviews::forPost($post, $this->preloadForms));
   }
 }

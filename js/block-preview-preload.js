@@ -21,7 +21,7 @@
 
   // ACF substitutes the real Gutenberg client ID for the saved block hash.
   acf.addFilter("blocks/preview/render", (html, preload) => {
-    const id = html?.match?.(/data-cloakwp-preview-key="block_([^"]+)"/)?.[1];
+    const id = html?.match?.(/data-cloakwp-deferred-form="([^"]+)"/)?.[1];
     if (id) {
       if (preload) pendingForms.add(id);
       else pendingForms.delete(id);

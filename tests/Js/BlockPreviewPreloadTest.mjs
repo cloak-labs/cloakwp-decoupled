@@ -57,11 +57,21 @@ test("failed or late preloads leave ongoing edits alone", async () => {
   }
 });
 
-test("only the selected preloaded block needs a fresh reference for its form", () => {
+test("a preloaded form keeps its original attributes on selection", () => {
+  const { edit, preview } = editor(response);
+  const html = '<iframe data-cloakwp-preview-key="block_hero"></iframe>';
+  preview(html, true);
+  const attributes = { name: "acf/hero" };
+  const selected = { attributes, clientId: "hero", name: attributes.name, isSelected: true };
+  edit(selected);
+  assert.equal(edit(selected), attributes);
+});
+
+test("only the selected block with a deferred form needs a fresh reference", () => {
   const { edit, preview } = editor(response);
   const attributes = Object.freeze({ name: "acf/hero" });
   const props = { attributes, clientId: "hero", name: attributes.name, isSelected: false };
-  const html = '<iframe data-cloakwp-preview-key="block_hero"></iframe>';
+  const html = '<iframe data-cloakwp-deferred-form="hero"></iframe>';
   assert.equal(preview(html, true), html);
   assert.equal(edit(props), attributes);
   assert.equal(edit({ ...props, clientId: "other", isSelected: true }), attributes);

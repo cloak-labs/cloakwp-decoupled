@@ -22,8 +22,15 @@ $fixture->post_content = '<!-- wp:group -->' . $block . '<!-- /wp:group -->';
 $entries = SavedBlockPreviews::forPost($fixture);
 $entry = reset($entries);
 if (count($entries) !== 1 || $entry['form'] !== '' || !str_contains($entry['html'], 'block-preview-iframe')
+  || !str_contains($entry['html'], 'data-cloakwp-deferred-form="' . key($entries) . '"')
   || !str_contains($entry['html'], 'block_' . key($entries)) || !str_contains($entry['html'], 'token=')) {
   throw new RuntimeException('Expected one signed preview without a form.');
+}
+$complete = SavedBlockPreviews::forPost($fixture, ['acf/fixture-preview']);
+$first = reset($complete);
+if (empty($first['form']) || str_contains($first['html'], 'data-cloakwp-deferred-form')
+  || !str_contains($first['html'], 'block-preview-iframe')) {
+  throw new RuntimeException('Expected ACF to preload the full form for the configured block.');
 }
 if (($GLOBALS['post'] ?? null) !== $original) {
   throw new RuntimeException('Rendering changed the current post.');

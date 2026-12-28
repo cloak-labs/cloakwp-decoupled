@@ -7,12 +7,14 @@ namespace CloakWP\Decoupled\Blocks;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
 use CloakWP\Decoupled\CMS;
 use WP_Block;
+use WP_HTML_Tag_Processor;
 use WP_Post;
 
 /** Build ACF v3 preload entries in the authenticated editor request. */
 final class SavedBlockPreviews
 {
-  public static function forPost(WP_Post $post): array
+  /** @param list<string> $preloadForms */
+  public static function forPost(WP_Post $post, array $preloadForms = []): array
   {
     $context = ['postType' => $post->post_type, 'postId' => $post->ID];
     $unique = [];
@@ -33,9 +35,15 @@ final class SavedBlockPreviews
         $GLOBALS['post'] = $post;
         setup_postdata($post);
         $attrs['id'] = $id;
-        $entry = ValueAwareFieldLoading::run($attrs['data'], static fn() =>
-          self::render($attrs, $post->ID, $wp));
-        if ($entry) {
+        if (in_array($attrs['name'], $preloadForms, true)) {
+          // Let ACF build the complete field definitions for editing.
+          acf_rendered_block($attrs, '', true, $post->ID, $wp, $wp->context);
+          $entry = acf_get_store('block-cache')->get($id);
+        } else {
+          $entry = ValueAwareFieldLoading::run($attrs['data'], static fn() =>
+            self::render($attrs, $post->ID, $wp));
+        }
+        if ($entry && str_contains($entry['html'], 'block-preview-iframe')) {
           $previews[$id] = $entry;
         }
       }
@@ -94,10 +102,13 @@ final class SavedBlockPreviews
       acf_set_data('acf_doing_block_preview', $previous);
     }
 
-    if (!is_string($html) || !str_contains($html, 'block-preview-iframe')) {
+    $tags = new WP_HTML_Tag_Processor($html);
+    if (!$tags->next_tag('iframe')) {
       return null;
     }
-    $entry['html'] = $html;
+    // ACF replaces the saved hash with the live block's client ID.
+    $tags->set_attribute('data-cloakwp-deferred-form', $attrs['id']);
+    $entry['html'] = $tags->get_updated_html();
     return $entry;
   }
 }
