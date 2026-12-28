@@ -8,6 +8,7 @@ package loaded and at least two attachments:
 wp eval-file /path/to/cloakwp-decoupled/tests/Integration/PostTermsWordPress.php --url=https://wp.localhost/hyland/
 wp eval-file /path/to/cloakwp-decoupled/tests/Integration/AcfMediaWordPress.php --url=https://wp.localhost/hyland/
 wp eval-file /path/to/cloakwp-decoupled/tests/Integration/AcfIndexWordPress.php --url=https://wp.localhost/hyland/
+wp eval-file /path/to/cloakwp-decoupled/tests/Integration/BlockPreviewsWordPress.php --url=https://wp.localhost/elmworth/
 ```
 
 The term check compares native queries with primed-cache reads, custom filters,

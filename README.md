@@ -228,6 +228,33 @@ hosts.
 
 Replace the formatter with `useImageFormatter()`.
 
+## Preloading saved block previews
+
+Sites that use CloakWP iframe previews with ACF v3 can start one request while
+Gutenberg loads. Add this provider to the existing CMS configuration.
+
+```php
+use CloakWP\Decoupled\Providers\BlockPreviewPreloadProvider;
+
+CMS::getInstance()->withProviders([BlockPreviewPreloadProvider::class]);
+```
+
+The request requires the editor’s nonce and permission to edit the post.
+WordPress reads the saved blocks, validates their fields and returns signed
+iframe previews. ACF loads the full form when the editor first selects a block.
+This moves some work to the first selection. Other projects keep the default
+ACF behavior.
+
+The provider requires ACF block preloading and the block parser’s value-aware
+field loader. New blocks, repeated copies with identical saved attributes,
+query loops, custom callbacks and post-meta blocks use ACF’s usual requests.
+If the preload fails or ACF has already started fetching, the editor continues
+without it.
+
+If the frontend redirects to a trailing slash, configure the canonical path
+with `->blockPreviewPath('preview-block', trailingSlash: true)` to skip a
+redirect in each iframe.
+
 ## Preview URLs
 
 Define a shared signing secret:

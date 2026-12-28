@@ -51,7 +51,7 @@ final class EditorAssetsProvider implements ServiceProvider
         ->version(
           ($isDevelopment && is_readable($blockPreviewJs))
             ? (string) filemtime($blockPreviewJs)
-            : '2.3.3'
+            : '2.3.4'
         )
         ->inFooter();
     }
