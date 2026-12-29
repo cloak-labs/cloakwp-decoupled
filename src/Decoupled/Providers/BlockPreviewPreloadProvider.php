@@ -80,7 +80,13 @@ final class BlockPreviewPreloadProvider implements ServiceProvider
     }
     // Older cached editor scripts need all fields in their first response.
     $lazy = ($_POST['defer_groups'] ?? null) === '1';
-    SavedBlockForm::send($post, $attributes, $id, $lazy, $requested);
+    $rows = ($_POST['defer_rows'] ?? null) === '1';
+    $repeater = $_POST['repeater'] ?? null;
+    $row = $_POST['row'] ?? null;
+    if (($repeater !== null || $row !== null) && (!$rows || $requested || !is_string($repeater) || !is_string($row))) {
+      wp_send_json_error(null, 400);
+    }
+    SavedBlockForm::send($post, $attributes, $id, $lazy, $requested, $rows, $row === null ? null : [$repeater, $row]);
   }
 
   public static function enqueue(): void

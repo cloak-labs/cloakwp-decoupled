@@ -277,6 +277,14 @@ Selecting another layout fetches the newly visible groups together. Later
 switches reuse the same controls, including unsaved values. While the
 controls load, Gutenberg waits to save the complete form.
 
+For [repeaters with row summaries](https://github.com/cloak-labs/acf-abstractions/blob/dev/docs/inner-blocks.md#collapsed-repeater-rows),
+the editor imports the row helper on first selection. WordPress sends row
+handles and field names. Gutenberg supplies the saved values. Expanding or
+duplicating a row requests its controls, and Add requests the blank template
+once per mounted form. The same endpoint checks permissions and resolves
+each row against the original saved block. Moving or deleting a collapsed
+row needs no row request. Other repeaters keep their existing behavior.
+
 For edits from the mounted form, ACF still checks permissions, validates the
 fields and refreshes the preview. The editor reuses its existing field
 headings and controls. A change from outside the form, such as Undo, uses

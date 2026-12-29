@@ -59,7 +59,12 @@
     for (const [hash, entry] of Object.entries(response.data)) {
       if (entry.form || !entry.html?.includes("data-cloakwp-deferred-form"))
         continue;
-      const index = saved.push({ hash, fields: entry.fields }) - 1;
+      const index =
+        saved.push({
+          hash,
+          fields: entry.fields,
+          rowsModule: entry.rowsModule,
+        }) - 1;
       // ACF replaces the hash with Gutenberg's client ID. Keep a separate
       // index so the server can reload the exact saved block on selection.
       entry.html = entry.html.replace(
@@ -135,8 +140,20 @@
     return response;
   }
 
+  // A frame followed by a new task lets the browser paint the first controls
+  // before initializing widgets. A background tab can stop delivering frames.
+  function paintFirstSection() {
+    return new Promise((resolve) => {
+      const timeout = setTimeout(resolve, 50);
+      requestAnimationFrame(() => {
+        clearTimeout(timeout);
+        setTimeout(resolve, 0);
+      });
+    });
+  }
+
   // A proxy can coalesce records or split a UTF-8 character between chunks.
-  async function readForm(response, deliver) {
+  async function readForm(response, deliver, yieldForInput = false) {
     const reader = response.body
       .pipeThrough(new TextDecoderStream())
       .getReader();
@@ -153,6 +170,8 @@
             throw new Error("Missing block fields");
           deliver(part);
           if (!part.next) return;
+          if (yieldForInput && document.visibilityState === "visible")
+            await paintFirstSection();
         }
       }
     } finally {
@@ -191,7 +210,12 @@
         parent.appendChild(rest);
         acf.doAction("append", jQuery(rest));
       }
-      if (!next) finish(state);
+      if (!next) {
+        state.rows?.mountRows(form, state.original, (key, row) =>
+          rowFields(state, key, row),
+        );
+        finish(state);
+      }
     }
   }
 
@@ -218,10 +242,11 @@
     }
   }
 
-  async function nativeForm(id) {
+  async function nativeForm(id, original) {
     const { hasAcfError, ...block } = wp.data
       .select("core/block-editor")
       .getBlockAttributes(id);
+    if (original) block.data = original;
     const response = await request({
       action: "acf/ajax/fetch-block",
       block: JSON.stringify(block),
@@ -238,6 +263,30 @@
     );
     if (!fields) throw new Error("Missing native fields");
     return fields;
+  }
+
+  async function rowFields(state, repeater, row) {
+    try {
+      const response = await request({ ...state.request, repeater, row });
+      const result = await response.json();
+      if (!result.success || typeof result.data !== "string")
+        throw new Error("Missing repeater row");
+      const body = document.createElement("tbody");
+      body.innerHTML = result.data;
+      if (body.firstElementChild?.dataset.id !== row)
+        throw new Error("Unexpected row");
+      return body.firstElementChild;
+    } catch {
+      // The saved hash can change after a save. The original row IDs refer
+      // to the opening snapshot, even when the editor has since sorted rows.
+      const fields = await nativeForm(state.id, state.original);
+      const field = fields.querySelector(
+        '[data-key="' + CSS.escape(repeater) + '"]',
+      );
+      return field?.querySelector(
+        '.acf-row[data-id="' + CSS.escape(row) + '"]',
+      );
+    }
   }
 
   async function nativeFields(state) {
@@ -380,19 +429,28 @@
       // Start the optional widget helpers alongside the first form request.
       // Module loading is shared across all selections in this editor.
       const url = acf.get("cloakwpConditionalFields");
-      const [response] = await Promise.all([
+      const rowsUrl = source.rowsModule;
+      if (rowsUrl) state.request.defer_rows = 1;
+      const [response, rows] = await Promise.all([
         request(state.request),
+        rowsUrl && import(rowsUrl),
         url && import(url).catch(() => undefined),
       ]);
-      await readForm(response, (part) => {
-        if (
-          wp.data.select("core/block-editor").getBlockAttributes(id)?.data !==
-          source.data
-        )
-          throw new Error("Block changed during selection");
-        state.parts.push(part);
-        mount(state);
-      });
+      state.rows = rows;
+      state.original = source.data;
+      await readForm(
+        response,
+        (part) => {
+          if (
+            wp.data.select("core/block-editor").getBlockAttributes(id)?.data !==
+            source.data
+          )
+            throw new Error("Block changed during selection");
+          state.parts.push(part);
+          mount(state);
+        },
+        Boolean(rows),
+      );
     } catch {
       await recover(state);
     }

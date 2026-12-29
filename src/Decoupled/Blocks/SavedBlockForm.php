@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CloakWP\Decoupled\Blocks;
 
 use CloakWP\ACF\Forms\ConditionalGroups;
+use CloakWP\ACF\Forms\DeferredRows;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
 use CloakWP\Decoupled\Providers\AcfPerformanceProvider;
 use WP_Post;
@@ -43,13 +44,18 @@ final class SavedBlockForm
     return $found;
   }
 
-  /** @param list<string> $requested Group keys from a previous response for this saved block. */
+  /**
+   * @param list<string> $requested Group keys from a previous response for this saved block.
+   * @param array{string, string}|null $row Repeater key and original row ID.
+   */
   public static function send(
     WP_Post $post,
     array $attributes,
     string $clientId,
     bool $deferGroups = false,
     array $requested = [],
+    bool $deferRows = false,
+    ?array $row = null,
   ): void {
     self::configure($attributes['data']);
     $GLOBALS['post'] = $post;
@@ -71,14 +77,26 @@ final class SavedBlockForm
 
     acf_setup_meta($block['data'], $block['id'], true);
     acf_prefix_fields($fields, 'acf-' . $block['id']);
-    header('Content-Type: application/x-ndjson; charset=UTF-8');
-    header('X-Accel-Buffering: no');
     // Let PHP negotiate compression with the browser unless the host already does.
     if (function_exists('ob_gzhandler') && !ini_get('zlib.output_compression')
       && !in_array('ob_gzhandler', ob_list_handlers(), true)) {
       ob_start('ob_gzhandler');
     }
 
+    $rows = $deferRows && class_exists(DeferredRows::class);
+    if ($row !== null) {
+      $html = $rows ? DeferredRows::row($fields, $block['data'], $block['id'], ...$row) : null;
+      acf_reset_meta($block['id']);
+      if ($html === null) {
+        wp_send_json_error(null, 409);
+      }
+      wp_send_json_success($html);
+    }
+    if ($rows && !$requested) {
+      $fields = DeferredRows::fields($fields, $block['data']);
+    }
+    header('Content-Type: application/x-ndjson; charset=UTF-8');
+    header('X-Accel-Buffering: no');
     $parts = self::sections($fields);
     foreach ($parts as $index => $part) {
       ob_start();
@@ -116,8 +134,20 @@ final class SavedBlockForm
     }
     foreach ($types as $i => $type) {
       if (in_array($type, ['repeater', 'flexible_content'], true) && $i > $start) {
-        $first = array_slice($fields, 0, $i);
-        $rest = array_slice($fields, $i);
+        // With the rows deferred, widgets before the repeater can be the
+        // slowest part. Stream any leading radio controls before those widgets.
+        $split = $i;
+        if (!empty($fields[$i]['wrapper']['data-cloakwp-rows'])) {
+          $leading = $start;
+          while ($leading < $i && in_array($types[$leading], ['radio', 'button_group'], true)) {
+            $leading++;
+          }
+          if ($leading > $start) {
+            $split = $leading;
+          }
+        }
+        $first = array_slice($fields, 0, $split);
+        $rest = array_slice($fields, $split);
         // Initial controls must be able to resolve their own conditions.
         $keys = array_column($first, 'key');
         foreach ($first as $field) {

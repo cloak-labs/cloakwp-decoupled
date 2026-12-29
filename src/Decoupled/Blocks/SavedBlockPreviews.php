@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace CloakWP\Decoupled\Blocks;
 
+use CloakWP\ACF\Forms\DeferredRows;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
 use CloakWP\Decoupled\CMS;
 use WP_Block;
@@ -147,8 +148,12 @@ final class SavedBlockPreviews
     $entry['html'] = $tags->get_updated_html();
     // ACF uses these headings to expose the expanded editor. Keep the tree
     // of subfields, choices and conditional rules on the server.
+    $fields = acf_get_block_fields($block);
+    if (array_filter(array_column($fields, 'cloakwp_row_labels')) && class_exists(DeferredRows::class)) {
+      $entry['rowsModule'] = DeferredRows::moduleUrl();
+    }
     $entry['fields'] = array_map(static fn($field) => array_intersect_key($field,
-      ['name' => true, 'type' => true, 'label' => true]), acf_get_block_fields($block));
+      ['name' => true, 'type' => true, 'label' => true]), $fields);
     return $entry;
   }
 }

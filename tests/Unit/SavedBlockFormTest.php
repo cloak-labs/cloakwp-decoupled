@@ -51,6 +51,21 @@ final class SavedBlockFormTest extends TestCase
     $this->assertSame([[$leading[1]], [$rows[1]]], SavedBlockForm::sections([$leading[1], $rows[1]]));
   }
 
+  public function testStreamLeadingChoicesBeforeTheOtherWidgetsInACompactForm(): void
+  {
+    $fields = [
+      ['type' => 'accordion'],
+      ['type' => 'radio', 'key' => 'field_style'],
+      ['type' => 'button_group', 'key' => 'field_theme'],
+      ['type' => 'true_false', 'key' => 'field_enabled'],
+      ['type' => 'repeater', 'key' => 'field_people', 'wrapper' => ['data-cloakwp-rows' => '{}']],
+      ['type' => 'accordion', 'endpoint' => true],
+    ];
+    $this->assertSame([array_slice($fields, 0, 3), array_slice($fields, 3)], SavedBlockForm::sections($fields));
+    $fields[1]['conditional_logic'] = [[['field' => 'field_enabled']]];
+    $this->assertSame([$fields], SavedBlockForm::sections($fields));
+  }
+
   public function testAConditionThatDependsOnALaterSectionKeepsTheWholeFormTogether(): void
   {
     $fields = [
