@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace CloakWP\Decoupled\Providers;
 
+use CloakWP\ACF\Forms\ConditionalGroups;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
 use CloakWP\Decoupled\Blocks\SavedBlockForm;
 use CloakWP\Decoupled\Blocks\SavedBlockPreviews;
@@ -36,6 +37,20 @@ final class BlockPreviewPreloadProvider implements ServiceProvider
     add_action('enqueue_block_editor_assets', [self::class, 'enqueue'], 11);
     add_action('wp_ajax_' . self::ACTION, [$this, 'respond']);
     add_action('wp_ajax_cloakwp_block_form', [self::class, 'form']);
+    add_action('wp_ajax_acf/ajax/fetch-block', [self::class, 'reuseForm'], 5);
+  }
+
+  /** ACF v3 also generates a form inside its preview, even for preview-only requests. */
+  public static function reuseForm(): void
+  {
+    $id = $_POST['clientId'] ?? null;
+    if (($_POST['cloakwp_mounted_form'] ?? null) !== '1' || !is_string($id)
+      || empty($_POST['query']['preview']) || isset($_POST['query']['form'])) {
+      return;
+    }
+    // Leave ACF's authorization, field loading, validation and preview callback intact.
+    add_filter('acf/pre_render_fields', static fn($fields, $postId) =>
+      $postId === 'block_' . $id ? [] : $fields, 10, 2);
   }
 
   public static function form(): void
@@ -59,7 +74,13 @@ final class BlockPreviewPreloadProvider implements ServiceProvider
       wp_send_json_error(null, 409);
     }
 
-    SavedBlockForm::send($post, $attributes, $id);
+    $requested = $_POST['groups'] ?? [];
+    if (!is_array($requested) || !array_is_list($requested) || array_filter($requested, 'is_string') !== $requested) {
+      wp_send_json_error(null, 400);
+    }
+    // Older cached editor scripts need all fields in their first response.
+    $lazy = ($_POST['defer_groups'] ?? null) === '1';
+    SavedBlockForm::send($post, $attributes, $id, $lazy, $requested);
   }
 
   public static function enqueue(): void
@@ -85,6 +106,9 @@ window.cloakwpBlockPreviews = fetch($url, { method: 'POST', body: new URLSearchP
 JS);
     }, 1);
 
+    if (class_exists(ConditionalGroups::class)) {
+      acf_localize_data(['cloakwpConditionalFields' => ConditionalGroups::moduleUrl()]);
+    }
     $assets = new PluginAssets();
     $script = 'js/block-preview-preload.js';
     wp_enqueue_script('cloakwp-block-preloads', $assets->url($script),

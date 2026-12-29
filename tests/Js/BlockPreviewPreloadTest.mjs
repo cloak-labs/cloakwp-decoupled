@@ -4,7 +4,10 @@ import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../../js/block-preview-preload.js", import.meta.url), "utf8");
+const source = readFileSync(
+  new URL("../../js/block-preview-preload.js", import.meta.url),
+  "utf8",
+);
 
 function editor(response, serve) {
   const hooks = new Map();
@@ -15,6 +18,7 @@ function editor(response, serve) {
     acf_version: "6.8.10",
   };
   const requests = [];
+  const templates = [];
   let attributes = { name: "acf/cards", data: { title: "saved" } };
   const locks = new Set();
   let selected;
@@ -40,6 +44,7 @@ function editor(response, serve) {
   };
   const actions = [];
   const form = {
+    isConnected: true,
     dataset: {},
     childNodes: [],
     setAttribute() {},
@@ -51,7 +56,9 @@ function editor(response, serve) {
       this.childNodes.push(node.innerHTML);
     },
     querySelector: (selector) =>
-      selector.startsWith("input") ? { dispatchEvent: () => actions.push("edit") } : null,
+      selector.startsWith("input")
+        ? { dispatchEvent: () => actions.push("edit") }
+        : null,
   };
   const slot = {
     isConnected: true,
@@ -61,13 +68,21 @@ function editor(response, serve) {
     },
   };
   const jQuery = (el) => el;
+  jQuery.ajaxPrefilter = add;
   jQuery.param = (data) => new URLSearchParams(data).toString();
   vm.runInNewContext(source, {
-    window: { cloakwpBlockPreviews: Promise.resolve(response), TextDecoderStream },
+    window: {
+      cloakwpBlockPreviews: Promise.resolve(response),
+      TextDecoderStream,
+    },
     document: {
       createElement(tag) {
         if (tag === "template")
-          return { content: { querySelector: () => ({ innerHTML: "native" }) } };
+          return {
+            content: templates.shift() || {
+              querySelector: () => ({ innerHTML: "native" }),
+            },
+          };
         return form.childNodes.length ? {} : form;
       },
     },
@@ -96,6 +111,8 @@ function editor(response, serve) {
     acf,
     cache,
     requests,
+    hooks,
+    templates,
     attributes,
     locks,
     actions,
@@ -121,7 +138,10 @@ function editor(response, serve) {
   };
 }
 
-const response = { success: true, data: { existing: {}, saved: { html: "saved", form: "" } } };
+const response = {
+  success: true,
+  data: { existing: {}, saved: { html: "saved", form: "" } },
+};
 
 test("saved previews supplement ACF without replacing native forms", async () => {
   const { prepare, cache } = editor(response);
@@ -146,7 +166,11 @@ async function deferred(serve) {
     {
       success: true,
       data: {
-        saved: { html: '<iframe data-cloakwp-deferred-form="saved"></iframe>', form: "" },
+        saved: {
+          html: '<iframe data-cloakwp-deferred-form="saved"></iframe>',
+          form: "",
+          fields: [{ name: "layout" }],
+        },
         hero: { html: "hero", form: "ready" },
       },
     },
@@ -163,7 +187,10 @@ async function deferred(serve) {
 
 test("selection fetches only the saved instance and ignores duplicate selection and widget initialization", async () => {
   const ui = await deferred(
-    () => new Response('{"html":"one","next":"rows"}\n{"html":"two","next":null}\n'),
+    () =>
+      new Response(
+        '{"html":"one","next":"rows"}\n{"html":"two","next":null}\n',
+      ),
   );
   ui.select("live");
   ui.select("live");
@@ -175,13 +202,16 @@ test("selection fetches only the saved instance and ignores duplicate selection 
       clientId: "live",
       saved: "saved",
       block_name: "acf/cards",
+      defer_groups: "1",
       nonce: "nonce",
       post_id: "7",
     },
   ]);
   assert.deepEqual(ui.form.childNodes, ["one", "two"]);
   assert.equal(ui.acf.serialize(null, "acf-block_live"), false);
-  assert.deepEqual(ui.acf.serialize(null, "acf-block_other"), { field_title: "saved" });
+  assert.deepEqual(ui.acf.serialize(null, "acf-block_other"), {
+    field_title: "saved",
+  });
   assert.deepEqual(ui.edit(), { field_title: "changed" });
 });
 
@@ -215,9 +245,14 @@ test("an edit during a split UTF-8 response waits for all controls before saving
 });
 
 test("missing, stale or interrupted responses use the current attributes through ACF", async () => {
-  for (const failure of [new Response("", { status: 409 }), new Response("incomplete")]) {
+  for (const failure of [
+    new Response("", { status: 409 }),
+    new Response("incomplete"),
+  ]) {
     const ui = await deferred((n) =>
-      n === 1 ? failure : Response.json({ data: { form: "native", clientId: "live" } }),
+      n === 1
+        ? failure
+        : Response.json({ data: { form: "native", clientId: "live" } }),
     );
     ui.select("live");
     ui.mount();
@@ -229,7 +264,9 @@ test("missing, stale or interrupted responses use the current attributes through
 });
 
 test("unsaved data never uses the saved form", async () => {
-  const ui = await deferred(() => Response.json({ data: { form: "native", clientId: "live" } }));
+  const ui = await deferred(() =>
+    Response.json({ data: { form: "native", clientId: "live" } }),
+  );
   ui.attributes.data = { title: "unsaved" };
   ui.select("live");
   ui.mount();
@@ -246,4 +283,90 @@ test("removing a partially edited block releases both editor locks", async () =>
   assert.equal(ui.locks.size, 2);
   ui.remove();
   assert.equal(ui.locks.size, 0);
+});
+
+test("reuse the live form only for matching edits and preserve the validation result", async () => {
+  const ui = await deferred(() => new Response('{"html":"one","next":null}\n'));
+  ui.select("live");
+  ui.mount();
+  await setImmediate();
+  const edited = ui.edit();
+  const fetchBlock = (data) =>
+    ui.request({
+      action: "acf/ajax/fetch-block",
+      clientId: "live",
+      block: JSON.stringify({ data }),
+      query: { preview: true, validate: true, form: true },
+    });
+  const data = fetchBlock(edited);
+  assert.equal(data.cloakwp_mounted_form, 1);
+  assert.deepEqual(data.query, { preview: true, validate: true });
+  const result = { success: true, data: { validation: { valid: false } } };
+  ui.hooks.get("json")({}, { data }, { done: (callback) => callback(result) });
+  assert.equal(result.data.form, '<div data-cloakwp-form="live"></div>');
+  assert.equal(result.data.fields[0].name, "layout");
+  assert.equal(result.data.validation.valid, false);
+  assert.equal(fetchBlock({ field_title: "undo" }).query.form, true);
+  ui.form.isConnected = false;
+  assert.equal(fetchBlock(edited).query.form, true);
+});
+
+test("groups revealed together share one fetch, keep the original wrapper and block partial saves", async () => {
+  let deliver;
+  const ui = await deferred((n) =>
+    n === 1
+      ? new Response('{"html":"first","next":null}\n')
+      : new Promise((resolve) => {
+          deliver = resolve;
+        }),
+  );
+  ui.select("live");
+  ui.mount();
+  await setImmediate();
+
+  const groups = ["field_map", "field_zoom"].map((key) => {
+    const slot = {
+      replaceChildren(value) {
+        this.control = value;
+      },
+    };
+    return {
+      dataset: { key, cloakwpDeferredGroup: "1" },
+      closest: () => ui.form,
+      matches() {
+        return Boolean(this.dataset.cloakwpDeferredGroup);
+      },
+      querySelector: () => slot,
+    };
+  });
+  ui.form.querySelector = (selector) =>
+    selector.startsWith("[data-")
+      ? groups.find((group) => group.matches())
+      : { dispatchEvent() {} };
+  ui.form.querySelectorAll = () => groups.filter((group) => group.matches());
+  ui.templates.push({
+    children: groups.map(({ dataset }) => ({
+      dataset: { key: dataset.key },
+      querySelector: () => ({ childNodes: [dataset.key] }),
+    })),
+  });
+  function show() {
+    for (const group of groups) ui.hooks.get("show_field")({ $el: [group] });
+  }
+  show();
+  await setImmediate();
+  assert.equal(ui.requests[1].groups, "field_map,field_zoom");
+  assert.equal(ui.locks.size, 2);
+  assert.equal(ui.edit(), false);
+  deliver(new Response('{"html":"groups","next":null}\n'));
+  await setImmediate();
+  assert.equal(ui.locks.size, 0);
+  assert.deepEqual(
+    groups.map((group) => group.querySelector().control),
+    ["field_map", "field_zoom"],
+  );
+  show();
+  await setImmediate();
+  assert.equal(ui.requests.length, 2);
+  assert.deepEqual(ui.actions, ["remount", "append", "append"]);
 });

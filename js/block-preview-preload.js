@@ -8,61 +8,83 @@
 
   // Once ACF has started fetching, leave its in-flight requests and edits alone.
   acf.addFilter("prepare_for_ajax", (data) => {
-    if (data.action === "acf/ajax/fetch-block") fetching = true;
+    if (data.action !== "acf/ajax/fetch-block") return data;
+    fetching = true;
+    const state = forms.get(data.clientId);
+    if (
+      !state?.serialized ||
+      !state.form?.isConnected ||
+      state.loading ||
+      !data.query?.form ||
+      !data.query.preview ||
+      typeof data.block !== "string"
+    ) {
+      return data;
+    }
+    // ACF v3 requests a replacement form even on edits from this exact DOM.
+    // Undo, remote edits and native recovery still need the server's form.
+    try {
+      if (JSON.stringify(JSON.parse(data.block).data) === state.serialized) {
+        delete data.query.form;
+        data.cloakwp_mounted_form = 1;
+      }
+    } catch {
+      // Other integrations can send different request bodies.
+    }
     return data;
   });
+
+  // ACF reads these properties even when only preview and validation were
+  // requested. Return the original slot and headings before its done handler.
+  jQuery.ajaxPrefilter("json", (_, original, xhr) => {
+    const data = original.data;
+    if (!data?.cloakwp_mounted_form) return;
+    const state = forms.get(data.clientId);
+    xhr.done((result) => {
+      if (result?.success && result.data && state) {
+        result.data.form = formSlot(state.id);
+        result.data.fields = state.fields;
+      }
+    });
+  });
+
+  function formSlot(id) {
+    return '<div data-cloakwp-form="' + id + '"></div>';
+  }
+
   acf.addAction("prepare", async () => {
     const response = await window.cloakwpBlockPreviews;
     delete window.cloakwpBlockPreviews;
     if (!response?.success || fetching) return;
     for (const [hash, entry] of Object.entries(response.data)) {
-      if (entry.form || !entry.html?.includes("data-cloakwp-deferred-form")) continue;
-      const index = saved.push(hash) - 1;
+      if (entry.form || !entry.html?.includes("data-cloakwp-deferred-form"))
+        continue;
+      const index = saved.push({ hash, fields: entry.fields }) - 1;
       // ACF replaces the hash with Gutenberg's client ID. Keep a separate
       // index so the server can reload the exact saved block on selection.
       entry.html = entry.html.replace(
         "data-cloakwp-deferred-form=",
         'data-cloakwp-index="' + index + '" data-cloakwp-deferred-form=',
       );
-      entry.form = '<div data-cloakwp-form="' + hash + '"></div>';
+      entry.form = formSlot(hash);
     }
-    if (saved.length) {
-      acf.serialize = serializeForm;
-      useGridSwitches();
-    }
+    if (saved.length) acf.serialize = serializeForm;
     acf.set("preloadedBlocks", {
       ...response.data,
       ...acf.get("preloadedBlocks"),
     });
   });
 
-  // ACF 6.8 measures and resizes the labels of each switch in turn, forcing
-  // layout repeatedly. Its grid already gives both labels equal width.
-  function useGridSwitches() {
-    const toggle = acf.getFieldType?.("true_false")?.prototype;
-    if (toggle?.render) {
-      const grids = new WeakMap();
-      const render = toggle.render;
-      toggle.render = function (...args) {
-        const form = this.$el[0]?.closest(".acf-block-fields");
-        if (form && form.closest("[data-cloakwp-form]") && /^6\.8\./.test(acf.get("acf_version"))) {
-          if (!grids.has(form)) {
-            const control = form.querySelector(".acf-switch");
-            grids.set(form, control && getComputedStyle(control).display === "grid");
-          }
-          if (grids.get(form)) return;
-        }
-        return render.apply(this, args);
-      };
-    }
-  }
-
   acf.addFilter("blocks/preview/render", (html, preload) => {
-    const match = html?.match?.(/data-cloakwp-index="(\d+)" data-cloakwp-deferred-form="([\w-]+)"/);
+    const match = html?.match?.(
+      /data-cloakwp-index="(\d+)" data-cloakwp-deferred-form="([\w-]+)"/,
+    );
     if (match && preload && !forms.has(match[2])) {
       const [, index, id] = match;
-      const attributes = wp.data.select("core/block-editor").getBlockAttributes(id);
-      pending.set(id, { hash: saved[index], data: attributes?.data });
+      const attributes = wp.data
+        .select("core/block-editor")
+        .getBlockAttributes(id);
+      pending.set(id, { ...saved[index], data: attributes?.data });
     }
     return html;
   });
@@ -73,23 +95,28 @@
   function serializeForm($el, prefix, ...args) {
     const state = forms.get(prefix?.match?.(/^acf-block_(.+)$/)?.[1]);
     if (state?.loading) {
-      if (!state.edited) {
-        state.edited = true;
-        locked.add(state.id);
-        const editor = wp.data.dispatch("core/editor");
-        editor.lockPostSaving(prefix);
-        editor.lockPostAutosaving(prefix);
-      }
+      hold(state);
       return false;
     }
     const data = serialize.call(this, $el, prefix, ...args);
     // Initializing widgets fires the same observer as an edit. Avoid the
     // second full fetch when ACF has only normalized the field names.
-    if (state?.initial) {
-      if (JSON.stringify(data) === state.initial) return false;
+    if (state) {
+      const serialized = JSON.stringify(data);
+      if (serialized === state.initial) return false;
       delete state.initial;
+      state.serialized = serialized;
     }
     return data;
+  }
+
+  function hold(state) {
+    if (state.edited) return;
+    state.edited = true;
+    locked.add(state.id);
+    const editor = wp.data.dispatch("core/editor");
+    editor.lockPostSaving("acf-block_" + state.id);
+    editor.lockPostAutosaving("acf-block_" + state.id);
   }
 
   function release(id) {
@@ -110,7 +137,9 @@
 
   // A proxy can coalesce records or split a UTF-8 character between chunks.
   async function readForm(response, deliver) {
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    const reader = response.body
+      .pipeThrough(new TextDecoderStream())
+      .getReader();
     let text = "";
     try {
       while (true) {
@@ -120,7 +149,8 @@
         text = parts.pop();
         for (const line of parts) {
           const part = JSON.parse(line);
-          if (typeof part.html !== "string") throw new Error("Missing block fields");
+          if (typeof part.html !== "string")
+            throw new Error("Missing block fields");
           deliver(part);
           if (!part.next) return;
         }
@@ -142,7 +172,8 @@
       state.form = form;
     }
     const { form } = state;
-    if (slot.isConnected && form.parentNode !== slot) slot.replaceChildren(form);
+    if (slot.isConnected && form.parentNode !== slot)
+      slot.replaceChildren(form);
     for (const { html, next } of parts.splice(0)) {
       if (!form.childNodes.length) {
         form.innerHTML = html;
@@ -151,34 +182,46 @@
         acf.doAction("remount", jQuery(slot));
       } else {
         const parent =
-          form.querySelector(":scope > .acf-accordion .acf-accordion-content .acf-fields") || form;
+          form.querySelector(
+            ":scope > .acf-accordion .acf-accordion-content .acf-fields",
+          ) || form;
         const rest = document.createElement("div");
         rest.className = "acf-fields";
         rest.innerHTML = html;
         parent.appendChild(rest);
         acf.doAction("append", jQuery(rest));
       }
-      if (next) continue;
-      form.removeAttribute("aria-busy");
-      state.loading = false;
-      const prefix = "acf-block_" + id;
-      if (state.edited) {
-        // ACF rebinds its input listeners in a mutation observer.
-        queueMicrotask(() => {
-          form
-            .querySelector("input,textarea,select")
-            ?.dispatchEvent(new Event("input", { bubbles: true }));
-          release(id);
-        });
-      } else {
-        state.initial = JSON.stringify(serialize.call(acf, jQuery(form), prefix));
-      }
+      if (!next) finish(state);
     }
   }
 
-  async function nativeFields(state) {
-    const { id, next } = state;
-    const { hasAcfError, ...block } = wp.data.select("core/block-editor").getBlockAttributes(id);
+  const visibleGroup = "[data-cloakwp-deferred-group]:not(.acf-hidden)";
+
+  function finish(state) {
+    const { id, form } = state;
+    if (form.querySelector(visibleGroup)) return loadGroups(state);
+    form.removeAttribute("aria-busy");
+    state.loading = false;
+    if (state.edited) {
+      state.edited = false;
+      // ACF rebinds its input listeners in a mutation observer.
+      queueMicrotask(() => {
+        form
+          .querySelector("input,textarea,select")
+          ?.dispatchEvent(new Event("input", { bubbles: true }));
+        if (!state.loading) release(id);
+      });
+    } else {
+      state.initial = JSON.stringify(
+        serialize.call(acf, jQuery(form), "acf-block_" + id),
+      );
+    }
+  }
+
+  async function nativeForm(id) {
+    const { hasAcfError, ...block } = wp.data
+      .select("core/block-editor")
+      .getBlockAttributes(id);
     const response = await request({
       action: "acf/ajax/fetch-block",
       block: JSON.stringify(block),
@@ -186,15 +229,25 @@
       query: { form: true },
     });
     const { data } = await response.json();
-    if (!data?.form || data.clientId !== id) throw new Error("Missing native form");
+    if (!data?.form || data.clientId !== id)
+      throw new Error("Missing native form");
     const template = document.createElement("template");
     template.innerHTML = data.form;
-    const fields = template.content.querySelector(".acf-block-fields, .acf-empty-block-fields");
+    const fields = template.content.querySelector(
+      ".acf-block-fields, .acf-empty-block-fields",
+    );
     if (!fields) throw new Error("Missing native fields");
+    return fields;
+  }
+
+  async function nativeFields(state) {
+    const { id, next } = state;
+    const fields = await nativeForm(id);
     // Keep inputs the editor has already changed if the stream was interrupted.
     if (next) {
       while (fields.firstElementChild?.dataset.key !== next) {
-        if (!fields.firstElementChild) throw new Error("Block definition changed");
+        if (!fields.firstElementChild)
+          throw new Error("Block definition changed");
         fields.firstElementChild.remove();
       }
     }
@@ -202,36 +255,140 @@
     mount(state);
   }
 
-  async function recover(state) {
+  // Let ACF decide visibility. A single selection can reveal several groups.
+  function groupState(field) {
+    const node = field.$el[0];
+    if (!node.dataset.cloakwpDeferredGroup) return;
+    const form = node.closest(".acf-block-fields");
+    const state = forms.get(form?.dataset.blockId?.replace(/^block_/, ""));
+    return state?.form === form ? state : undefined;
+  }
+
+  acf.addAction("show_field", (field) => {
+    const state = groupState(field);
+    if (!state || state.loading) return;
+    state.loading = true;
+    hold(state);
+    queueMicrotask(() => finish(state));
+  });
+
+  // Switching away from a failed group must not leave the post locked.
+  acf.addAction("hide_field", (field) => {
+    const state = groupState(field);
+    if (state?.retryGroup) queueMicrotask(() => state.retryGroup?.());
+  });
+
+  async function groupFields(state, groups) {
+    try {
+      const response = await request({ ...state.request, groups });
+      const template = document.createElement("template");
+      await readForm(response, ({ html }) => {
+        template.innerHTML = html;
+      });
+      return template.content;
+    } catch {
+      // The post may have been saved since this form opened.
+      return nativeForm(state.id);
+    }
+  }
+
+  async function loadGroups(state) {
+    const { form } = state;
+    const groups = [...form.querySelectorAll(visibleGroup)];
+    form.setAttribute("aria-busy", "true");
+    for (const group of groups) {
+      group.querySelector(":scope > .acf-input").innerHTML =
+        '<span class="spinner is-active"></span>';
+    }
+    try {
+      const fields = await groupFields(
+        state,
+        groups.map((group) => group.dataset.key),
+      );
+      for (const group of groups) {
+        if (!group.matches(visibleGroup)) continue;
+        const source = [...fields.children].find(
+          (el) => el.dataset.key === group.dataset.key,
+        );
+        const controls = source?.querySelector(":scope > .acf-input");
+        if (!controls) throw new Error("Missing conditional group");
+        // Retain the original wrapper and ACF's conditional listeners.
+        const slot = group.querySelector(":scope > .acf-input");
+        slot.replaceChildren(...controls.childNodes);
+        delete group.dataset.cloakwpDeferredGroup;
+        acf.doAction("append", jQuery(slot));
+      }
+    } catch {
+      if (form.querySelector(visibleGroup)) {
+        state.retryGroup = retryNotice(state, () => finish(state));
+        return;
+      }
+    }
+    finish(state);
+  }
+
+  function retryNotice(state, retry) {
     const notices = wp.data.dispatch("core/notices");
     const id = "cloakwp-form-" + state.id;
+    const onClick = () => {
+      delete state.retryGroup;
+      notices.removeNotice(id);
+      retry();
+    };
+    notices.createErrorNotice(
+      acf.__("Could not load block fields. Please try again."),
+      {
+        id,
+        isDismissible: false,
+        actions: [{ label: acf.__("Retry"), onClick }],
+      },
+    );
+    return onClick;
+  }
+
+  async function recover(state) {
     try {
       await nativeFields(state);
-      notices.removeNotice(id);
     } catch {
-      notices.createErrorNotice(acf.__("Could not load block fields. Please try again."), {
-        id,
-        actions: [{ label: acf.__("Retry"), onClick: () => recover(state) }],
-      });
+      retryNotice(state, () => recover(state));
     }
   }
 
   async function load(id, source) {
-    const attributes = wp.data.select("core/block-editor").getBlockAttributes(id);
+    const attributes = wp.data
+      .select("core/block-editor")
+      .getBlockAttributes(id);
     if (!attributes) return;
     pending.delete(id);
-    const state = { id, loading: true, parts: [] };
-    forms.set(id, state);
-    if (source.data !== attributes.data || !window.TextDecoderStream) return recover(state);
-    try {
-      const response = await request({
+    const state = {
+      id,
+      loading: true,
+      parts: [],
+      fields: source.fields,
+      request: {
         action: "cloakwp_block_form",
         saved: source.hash,
         clientId: id,
         block_name: attributes.name,
-      });
+        defer_groups: 1,
+      },
+    };
+    forms.set(id, state);
+    if (source.data !== attributes.data || !window.TextDecoderStream)
+      return recover(state);
+    try {
+      // Start the optional widget helpers alongside the first form request.
+      // Module loading is shared across all selections in this editor.
+      const url = acf.get("cloakwpConditionalFields");
+      const [response] = await Promise.all([
+        request(state.request),
+        url && import(url).catch(() => undefined),
+      ]);
       await readForm(response, (part) => {
-        if (wp.data.select("core/block-editor").getBlockAttributes(id)?.data !== source.data)
+        if (
+          wp.data.select("core/block-editor").getBlockAttributes(id)?.data !==
+          source.data
+        )
           throw new Error("Block changed during selection");
         state.parts.push(part);
         mount(state);
@@ -245,7 +402,10 @@
     if (!pending.size && !locked.size) return;
     const editor = wp.data.select("core/block-editor");
     for (const id of locked) {
-      if (!editor.getBlockAttributes(id)) release(id);
+      if (!editor.getBlockAttributes(id)) {
+        release(id);
+        wp.data.dispatch("core/notices").removeNotice("cloakwp-form-" + id);
+      }
     }
     const id = editor.getSelectedBlockClientId();
     if (pending.has(id)) load(id, pending.get(id));
@@ -261,7 +421,8 @@
       const state = forms.get(id);
       if (!state || state.slot === slot) return;
       state.slot = slot;
-      if (state.form && state.form.parentNode !== slot) slot.replaceChildren(state.form);
+      if (state.form && state.form.parentNode !== slot)
+        slot.replaceChildren(state.form);
       mount(state);
     },
     1,

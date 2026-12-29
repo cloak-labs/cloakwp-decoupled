@@ -270,6 +270,19 @@ each section and serializes edits once the complete form is available.
 Opening an unchanged form avoids an extra validation request. Subsequent
 edits still use native ACF validation and the existing preview iframe.
 
+With [ACF Abstractions](https://github.com/cloak-labs/acf-abstractions/pull/1),
+the editor can also defer inactive layout controls. When a saved choice
+hides a top-level group, WordPress sends its wrapper and conditional rule.
+Selecting another layout fetches the newly visible groups together. Later
+switches reuse the same controls, including unsaved values. While the
+controls load, Gutenberg waits to save the complete form.
+
+For edits from the mounted form, ACF still checks permissions, validates the
+fields and refreshes the preview. The editor reuses its existing field
+headings and controls. A change from outside the form, such as Undo, uses
+ACF’s normal response. An older version of ACF Abstractions keeps every
+group in the initial form.
+
 A stale block or a failed stream falls back to ACF. On an interrupted stream,
 the editor keeps the fields already mounted. When upgrading ACF, check the
 preload format, expanded editor, switch widths and early edits before

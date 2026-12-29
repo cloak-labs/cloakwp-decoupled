@@ -5,10 +5,36 @@ declare(strict_types=1);
 namespace CloakWP\Decoupled\Tests\Unit;
 
 use CloakWP\Decoupled\Blocks\SavedBlockForm;
+use CloakWP\Decoupled\Providers\BlockPreviewPreloadProvider;
+use CloakWP\Decoupled\Tests\WpStubs;
 use PHPUnit\Framework\TestCase;
 
 final class SavedBlockFormTest extends TestCase
 {
+  public function testOnlySkipTheMatchingPreviewFormWhileItIsMounted(): void
+  {
+    WpStubs::reset();
+    $previous = $_POST;
+    try {
+      $fields = [['key' => 'field_1']];
+      $render = static fn($block) => apply_filters('acf/pre_render_fields', $fields, $block);
+      $_POST = ['clientId' => 'selected', 'query' => ['preview' => 'true']];
+      BlockPreviewPreloadProvider::reuseForm();
+      $this->assertSame($fields, $render('block_selected'));
+      $_POST['cloakwp_mounted_form'] = '1';
+      $_POST['query']['form'] = 'true';
+      BlockPreviewPreloadProvider::reuseForm();
+      $this->assertSame($fields, $render('block_selected'));
+      unset($_POST['query']['form']);
+      BlockPreviewPreloadProvider::reuseForm();
+      $this->assertSame([], $render('block_selected'));
+      $this->assertSame($fields, $render('block_other'));
+    } finally {
+      $_POST = $previous;
+      WpStubs::reset();
+    }
+  }
+
   public function testSplitBeforeTheFirstCollectionPreservesOrderAndValues(): void
   {
     $leading = [

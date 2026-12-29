@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace CloakWP\Decoupled\Blocks;
 
+use CloakWP\ACF\Forms\ConditionalGroups;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
 use CloakWP\Decoupled\Providers\AcfPerformanceProvider;
 use WP_Post;
@@ -42,14 +43,28 @@ final class SavedBlockForm
     return $found;
   }
 
-  public static function send(WP_Post $post, array $attributes, string $clientId): void
-  {
+  /** @param list<string> $requested Group keys from a previous response for this saved block. */
+  public static function send(
+    WP_Post $post,
+    array $attributes,
+    string $clientId,
+    bool $deferGroups = false,
+    array $requested = [],
+  ): void {
     self::configure($attributes['data']);
     $GLOBALS['post'] = $post;
     setup_postdata($post);
     $attributes['id'] = $clientId;
     $block = acf_prepare_block($attributes);
-    $fields = $block ? array_values(acf_get_block_fields($block)) : [];
+    if (!$block) {
+      wp_send_json_error(null, 409);
+    }
+    $load = static fn() => array_values(acf_get_block_fields($block));
+    if ($deferGroups && class_exists(ConditionalGroups::class)) {
+      $fields = ConditionalGroups::fields($block['data'], $load, $requested);
+    } else {
+      $fields = $requested ? [] : $load();
+    }
     if (!$fields) {
       wp_send_json_error(null, 409);
     }
