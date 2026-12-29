@@ -9,7 +9,7 @@ const source = readFileSync(
   "utf8",
 );
 
-function editor(response, serve) {
+function editor(response, serve, selection = {}) {
   const hooks = new Map();
   const add = (name, handler) => hooks.set(name, handler);
   const cache = {
@@ -25,6 +25,7 @@ function editor(response, serve) {
   let notify;
   let edits = { field_title: "saved" };
   const editor = {
+    ...selection,
     getBlockAttributes: () => attributes,
     getSelectedBlockClientId: () => selected,
     lockPostSaving: (key) => locks.add(key),
@@ -142,6 +143,31 @@ const response = {
   success: true,
   data: { existing: {}, saved: { html: "saved", form: "" } },
 };
+
+test("an uninitialized selection cannot select every missing section ID", () => {
+  const resets = [];
+  const selection = {
+    getSelectionStart: () => ({}),
+    getSelectionEnd: () => ({}),
+    isBlockSelected: (id) => id === undefined,
+    resetSelection: (start, end) => resets.push([{ ...start }, { ...end }]),
+  };
+  const { requests } = editor(response, null, selection);
+  assert.deepEqual(resets, [[{ clientId: null }, { clientId: null }]]);
+  assert.deepEqual(requests, []);
+
+  for (const override of [
+    { isBlockSelected: () => false },
+    { getSelectionStart: () => ({ clientId: "saved" }) },
+    { getSelectionEnd: () => ({ clientId: "second" }) },
+    { getSelectionStart: () => ({ offset: 0 }) },
+    { getSelectionEnd: () => null },
+    { resetSelection: undefined },
+  ]) {
+    editor(response, null, { ...selection, ...override });
+  }
+  assert.equal(resets.length, 1);
+});
 
 test("saved previews supplement ACF without replacing native forms", async () => {
   const { prepare, cache } = editor(response);

@@ -65,25 +65,38 @@ final class SavedBlockForm
     if (!$block) {
       wp_send_json_error(null, 409);
     }
+
+    self::compress();
+    $rows = $deferRows && class_exists(DeferredRows::class);
+    $first = $rows && $row === null && !$requested ? self::initialChoices($block['name']) : null;
+    if ($first) {
+      acf_setup_meta($block['data'], $block['id'], true);
+      acf_prefix_fields($first['fields'], 'acf-' . $block['id']);
+      self::sendSection($first['fields'], $block['id'], $first['next']);
+      acf_reset_meta($block['id']);
+    }
+
     $load = static fn() => array_values(acf_get_block_fields($block));
     if ($deferGroups && class_exists(ConditionalGroups::class)) {
       $fields = ConditionalGroups::fields($block['data'], $load, $requested);
     } else {
       $fields = $requested ? [] : $load();
     }
-    if (!$fields) {
+    if ($first) {
+      // A changed definition must not splice unrelated fields onto live inputs.
+      // Ending the stream early invokes the editor's native ACF recovery.
+      $offset = count($first['fields']);
+      $expected = [...array_column($first['fields'], 'key'), $first['next']];
+      if (array_column(array_slice($fields, 0, $offset + 1), 'key') !== $expected) {
+        exit;
+      }
+      $fields = array_slice($fields, $offset);
+    } elseif (!$fields) {
       wp_send_json_error(null, 409);
     }
 
     acf_setup_meta($block['data'], $block['id'], true);
     acf_prefix_fields($fields, 'acf-' . $block['id']);
-    // Let PHP negotiate compression with the browser unless the host already does.
-    if (function_exists('ob_gzhandler') && !ini_get('zlib.output_compression')
-      && !in_array('ob_gzhandler', ob_list_handlers(), true)) {
-      ob_start('ob_gzhandler');
-    }
-
-    $rows = $deferRows && class_exists(DeferredRows::class);
     if ($row !== null) {
       $html = $rows ? DeferredRows::row($fields, $block['data'], $block['id'], ...$row) : null;
       acf_reset_meta($block['id']);
@@ -95,32 +108,102 @@ final class SavedBlockForm
     if ($rows && !$requested) {
       $fields = DeferredRows::fields($fields, $block['data']);
     }
-    header('Content-Type: application/x-ndjson; charset=UTF-8');
-    header('X-Accel-Buffering: no');
-    $parts = self::sections($fields);
+    $parts = $first ? [$fields] : self::sections($fields);
     foreach ($parts as $index => $part) {
-      ob_start();
-      try {
-        acf_render_fields($part, $block['id'], 'div', 'field');
-        $html = ob_get_contents();
-      } finally {
-        ob_end_clean();
-      }
-      $next = $parts[$index + 1][0]['key'] ?? null;
-      echo wp_json_encode(['html' => $html, 'next' => $next], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
-      if ($next) {
-        if ((ob_get_status()['flags'] ?? 0) & PHP_OUTPUT_HANDLER_FLUSHABLE) {
-          ob_flush();
-        }
-        flush();
-      }
+      self::sendSection($part, $block['id'], $parts[$index + 1][0]['key'] ?? null);
     }
     acf_reset_meta($block['id']);
     exit;
   }
 
+  /**
+   * ACF resolves every descendant when loading a group. For a single local
+   * schema, use its ordered keys to load just the first independent choices.
+   * ACF caches those fields for the subsequent full load.
+   *
+   * @internal
+   * @return array{fields: list<array>, next: string}|null
+   */
+  public static function initialChoices(string $name): ?array
+  {
+    if (self::hasCustomFieldListFilters()) {
+      return null;
+    }
+    $groups = acf_get_field_groups(['block' => $name]);
+    if (count($groups) !== 1) {
+      return null;
+    }
+    $local = array_values(acf_get_local_fields(reset($groups)['key']));
+    if (in_array('clone', array_column($local, 'type'), true)) {
+      return null;
+    }
+    $parts = self::sections($local, true);
+    $next = $parts[1][0]['key'] ?? null;
+    if (!$next) {
+      return null;
+    }
+    $fields = [];
+    foreach ($parts[0] as $item) {
+      $field = acf_get_field($item['key']);
+      if (!$field || $field['type'] !== $item['type'] || $field['key'] !== $item['key']
+        || !empty($field['conditional_logic']) || !empty($field['conditions'])) {
+        return null;
+      }
+      $fields[] = $field;
+    }
+    return ['fields' => $fields, 'next' => $next];
+  }
+
+  /** A custom list filter can reorder, remove or replace the leading fields. */
+  private static function hasCustomFieldListFilters(): bool
+  {
+    // ACF bridges the two filters and expands clones. We exclude clones above.
+    $native = ['_acf_apply_deprecated_hook', [acf_get_field_type('clone'), 'acf_get_fields']];
+    foreach (['acf/load_fields', 'acf/get_fields'] as $hook) {
+      foreach ($GLOBALS['wp_filter'][$hook]->callbacks ?? [] as $callbacks) {
+        foreach ($callbacks as $callback) {
+          if (!in_array($callback['function'], $native, true)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private static function compress(): void
+  {
+    // Let PHP negotiate compression with the browser unless the host already does.
+    if (function_exists('ob_gzhandler') && !ini_get('zlib.output_compression')
+      && !in_array('ob_gzhandler', ob_list_handlers(), true)) {
+      ob_start('ob_gzhandler');
+    }
+  }
+
+  private static function sendSection(array $part, string $id, ?string $next): void
+  {
+    if (!headers_sent()) {
+      header('Content-Type: application/x-ndjson; charset=UTF-8');
+      header('X-Accel-Buffering: no');
+    }
+    ob_start();
+    try {
+      acf_render_fields($part, $id, 'div', 'field');
+      $html = ob_get_contents();
+    } finally {
+      ob_end_clean();
+    }
+    echo wp_json_encode(['html' => $html, 'next' => $next], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+    if ($next) {
+      if ((ob_get_status()['flags'] ?? 0) & PHP_OUTPUT_HANDLER_FLUSHABLE) {
+        ob_flush();
+      }
+      flush();
+    }
+  }
+
   /** Only split a flat series of fields or a single outer ACF accordion. */
-  public static function sections(array $fields): array
+  public static function sections(array $fields, bool $choicesOnly = false): array
   {
     $types = array_column($fields, 'type');
     if (count($types) !== count($fields)) {
@@ -137,10 +220,13 @@ final class SavedBlockForm
         // With the rows deferred, widgets before the repeater can be the
         // slowest part. Stream any leading radio controls before those widgets.
         $split = $i;
-        if (!empty($fields[$i]['wrapper']['data-cloakwp-rows'])) {
+        if ($choicesOnly || !empty($fields[$i]['wrapper']['data-cloakwp-rows'])) {
           $leading = $start;
           while ($leading < $i && in_array($types[$leading], ['radio', 'button_group'], true)) {
             $leading++;
+          }
+          if ($choicesOnly && $leading === $start) {
+            return [$fields];
           }
           if ($leading > $start) {
             $split = $leading;

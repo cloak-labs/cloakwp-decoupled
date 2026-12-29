@@ -262,6 +262,11 @@ permissions, finds the single matching block in the current saved post and
 renders ACF controls. The browser never supplies the field schema or values
 to this endpoint.
 
+On WordPress 7.1, Gutenberg can treat a missing section ID as selected
+before the first click. If both ends of the selection are empty and that
+comparison succeeds, Decoupled sets both IDs to null. This keeps unrelated
+pattern controls out of the inspector. Existing selections stay intact.
+
 When a repeater or flexible content field follows independent controls,
 the response sends those controls first. Both parts travel in one request
 as newline-delimited JSON. Servers that buffer the response deliver both
@@ -284,6 +289,13 @@ duplicating a row requests its controls, and Add requests the blank template
 once per mounted form. The same endpoint checks permissions and resolves
 each row against the original saved block. Moving or deleting a collapsed
 row needs no row request. Other repeaters keep their existing behavior.
+
+When a form with row summaries starts with independent radio buttons or
+button groups, WordPress can render those choices before loading the nested
+fields. It uses the keys in a single local field group and ACF’s normal field
+loader. Multiple groups, top-level clones, custom list filters and dependent
+choices use the full field list before streaming. Neither path requests the
+form before selection.
 
 For edits from the mounted form, ACF still checks permissions, validates the
 fields and refreshes the preview. The editor reuses its existing field

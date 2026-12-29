@@ -66,6 +66,18 @@ final class SavedBlockFormTest extends TestCase
     $this->assertSame([$fields], SavedBlockForm::sections($fields));
   }
 
+  public function testLocalPlanStopsBeforeExpensiveFieldsAndRequiresLeadingChoices(): void
+  {
+    $style = ['type' => 'radio', 'key' => 'style'];
+    $theme = ['type' => 'button_group', 'key' => 'theme'];
+    $widgets = [['type' => 'group', 'key' => 'settings'], ['type' => 'repeater', 'key' => 'items']];
+    $fields = [$style, $theme, ...$widgets];
+    $this->assertSame([[$style, $theme], $widgets], SavedBlockForm::sections($fields, true));
+    $this->assertSame([$widgets], SavedBlockForm::sections($widgets, true));
+    $fields[0]['conditional_logic'] = [[['field' => 'settings']]];
+    $this->assertSame([$fields], SavedBlockForm::sections($fields, true));
+  }
+
   public function testAConditionThatDependsOnALaterSectionKeepsTheWholeFormTogether(): void
   {
     $fields = [

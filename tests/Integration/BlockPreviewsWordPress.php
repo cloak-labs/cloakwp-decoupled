@@ -90,3 +90,48 @@ try {
   }
 }
 echo "Deferred form checks passed.\n";
+
+// The first controls must be the same native ACF fields, resolved before the
+// heavy collection or any of its descendants. Only use process-local fixtures.
+$name = 'acf/fixture-preview';
+acf_add_local_field_group([
+  'key' => 'group_fixture_form',
+  'title' => 'Fixture form',
+  'location' => [[['param' => 'block', 'operator' => '==', 'value' => $name]]],
+  'fields' => [
+    ['key' => 'field_fixture_style', 'name' => 'style', 'type' => 'radio', 'choices' => ['a' => 'A', 'b' => 'B']],
+    ['key' => 'field_fixture_extra', 'name' => 'extra', 'type' => 'true_false'],
+    ['key' => 'field_fixture_rows', 'name' => 'items', 'type' => 'repeater', 'sub_fields' => [
+      ['key' => 'field_fixture_title', 'name' => 'title', 'type' => 'text'],
+    ]],
+  ],
+]);
+$loaded = [];
+$track = static function ($field) use (&$loaded) {
+  $loaded[] = $field['key'];
+  return $field;
+};
+add_filter('acf/load_field', $track);
+try {
+  $first = SavedBlockForm::initialChoices($name);
+  if ($loaded !== ['field_fixture_style'] || ($first['next'] ?? '') !== 'field_fixture_extra') {
+    throw new RuntimeException('Expected only the leading local choice to load.');
+  }
+  $fields = acf_get_block_fields(['name' => $name]);
+  if ($first['fields'] !== [$fields[0]] || !in_array('field_fixture_title', $loaded, true)) {
+    throw new RuntimeException('The streamed choice must match the complete ACF schema.');
+  }
+} finally {
+  remove_filter('acf/load_field', $track);
+}
+foreach (['acf/load_fields', 'acf/get_fields'] as $hook) {
+  add_filter($hook, 'array_reverse');
+  try {
+    if (SavedBlockForm::initialChoices($name) !== null) {
+      throw new RuntimeException('A custom list filter must control the entire field order.');
+    }
+  } finally {
+    remove_filter($hook, 'array_reverse');
+  }
+}
+echo "Early choice and field filter checks passed.\n";

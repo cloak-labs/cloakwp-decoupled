@@ -6,6 +6,23 @@
   const locked = new Set();
   let fetching = false;
 
+  // WordPress 7.1 can treat an absent section ID as selected when the
+  // initial selection has no client ID either. This mounts unrelated pattern
+  // controls before the real inspector. Preserve any existing selection.
+  function initializeEmptySelection() {
+    const editor = wp.data.select("core/block-editor");
+    if (!editor?.isBlockSelected?.(undefined)) return;
+    const start = editor.getSelectionStart?.();
+    const end = editor.getSelectionEnd?.();
+    if (!start || !end || Object.keys(start).length || Object.keys(end).length)
+      return;
+    wp.data
+      .dispatch("core/block-editor")
+      .resetSelection?.({ clientId: null }, { clientId: null });
+  }
+
+  initializeEmptySelection();
+
   // Once ACF has started fetching, leave its in-flight requests and edits alone.
   acf.addFilter("prepare_for_ajax", (data) => {
     if (data.action !== "acf/ajax/fetch-block") return data;
