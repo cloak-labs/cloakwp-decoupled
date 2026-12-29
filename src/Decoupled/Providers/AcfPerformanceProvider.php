@@ -16,7 +16,8 @@ final class AcfPerformanceProvider implements ServiceProvider
 
   public function boot(CMS $cms): void
   {
-    if ($cms->context()->isRest()) self::indexFields();
+    // Preserve REST indexing on installations that predate the standalone plugin.
+    if (!defined('CLOAKWP_ACF_PERFORMANCE') && $cms->context()->isRest()) self::indexFields();
   }
 
   /** @internal */

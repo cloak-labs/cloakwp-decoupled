@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace CloakWP\Decoupled\Providers;
 
-use CloakWP\ACF\Forms\ConditionalGroups;
+use CloakWP\AcfPerformance\Performance;
+use CloakWP\AcfPerformance\Plugin\Editor;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
-use CloakWP\Decoupled\Blocks\SavedBlockForm;
 use CloakWP\Decoupled\Blocks\SavedBlockPreviews;
 use CloakWP\Decoupled\CMS;
-use CloakWP\Decoupled\Support\PluginAssets;
 
 /** Only saved CloakWP iframe previews can share a request. */
 final class BlockPreviewPreloadProvider implements ServiceProvider
@@ -27,66 +26,28 @@ final class BlockPreviewPreloadProvider implements ServiceProvider
 
   public function boot(CMS $cms): void
   {
-    if (!function_exists('acf_get_block_validation_state') || !acf_get_setting('preload_blocks')
-      || !is_callable([ValueAwareFieldLoading::class, 'run'])
-      || !function_exists('acf_current_user_can_edit_post')
-      || !str_starts_with((string) acf_get_setting('version'), '6.8.')) {
+    if (!defined('CLOAKWP_ACF_PERFORMANCE') || !is_callable([Performance::class, 'handlesForms'])
+      || !is_callable([ValueAwareFieldLoading::class, 'run'])) {
       return;
     }
-
-    add_action('enqueue_block_editor_assets', [self::class, 'enqueue'], 11);
-    add_action('wp_ajax_' . self::ACTION, [$this, 'respond']);
-    add_action('wp_ajax_cloakwp_block_form', [self::class, 'form']);
-    add_action('wp_ajax_acf/ajax/fetch-block', [self::class, 'reuseForm'], 5);
+    add_action('cloakwp/acf-performance/prepare_form', [self::class, 'prepareForm']);
+    add_action('wp_loaded', function (): void {
+      if (!Performance::handlesForms()) {
+        return;
+      }
+      add_action('enqueue_block_editor_assets', [self::class, 'enqueue'], 11);
+      add_action('wp_ajax_' . self::ACTION, [$this, 'respond']);
+    });
   }
 
-  /** ACF v3 also generates a form inside its preview, even for preview-only requests. */
-  public static function reuseForm(): void
+  /** Load only the layouts used in this saved block's inner fields. */
+  public static function prepareForm(array $data): void
   {
-    $id = $_POST['clientId'] ?? null;
-    if (($_POST['cloakwp_mounted_form'] ?? null) !== '1' || !is_string($id)
-      || empty($_POST['query']['preview']) || isset($_POST['query']['form'])) {
-      return;
-    }
-    // Leave ACF's authorization, field loading, validation and preview callback intact.
-    add_filter('acf/pre_render_fields', static fn($fields, $postId) =>
-      $postId === 'block_' . $id ? [] : $fields, 10, 2);
-  }
-
-  public static function form(): void
-  {
-    $postId = filter_var($_POST['post_id'] ?? null, FILTER_VALIDATE_INT);
-    $name = $_POST['block_name'] ?? null;
-    $key = $_POST['saved'] ?? null;
-    $id = $_POST['clientId'] ?? null;
-    if (!acf_verify_ajax() || !$postId || $postId < 1 || !acf_current_user_can_edit_post($postId)) {
-      wp_send_json_error(null, 403);
-    }
-    if (!is_string($key) || !is_string($name) || !is_string($id)
-      || !preg_match('/^[a-zA-Z0-9_-]+$/D', $id)) {
-      wp_send_json_error(null, 400);
-    }
-
-    $post = get_post($postId);
-    $attributes = $post ? SavedBlockPreviews::find($post, $key, $name) : null;
-    if (!$attributes) {
-      // Another editor may have saved a different version since the preview.
-      wp_send_json_error(null, 409);
-    }
-
-    $requested = $_POST['groups'] ?? [];
-    if (!is_array($requested) || !array_is_list($requested) || array_filter($requested, 'is_string') !== $requested) {
-      wp_send_json_error(null, 400);
-    }
-    // Older cached editor scripts need all fields in their first response.
-    $lazy = ($_POST['defer_groups'] ?? null) === '1';
-    $rows = ($_POST['defer_rows'] ?? null) === '1';
-    $repeater = $_POST['repeater'] ?? null;
-    $row = $_POST['row'] ?? null;
-    if (($repeater !== null || $row !== null) && (!$rows || $requested || !is_string($repeater) || !is_string($row))) {
-      wp_send_json_error(null, 400);
-    }
-    SavedBlockForm::send($post, $attributes, $id, $lazy, $requested, $rows, $row === null ? null : [$repeater, $row]);
+    add_filter('cloakwp/acf/inner_blocks/form_layouts', static function (?array $names, array $field) use ($data) {
+      return ValueAwareFieldLoading::run($data, static fn() =>
+        apply_filters('cloakwp/acf/inner_blocks/load_layouts', true, $field)
+          ? apply_filters('cloakwp/acf/inner_blocks/required_layouts', $names, $field) : []);
+    }, 10, 2);
   }
 
   public static function enqueue(): void
@@ -112,13 +73,7 @@ window.cloakwpBlockPreviews = fetch($url, { method: 'POST', body: new URLSearchP
 JS);
     }, 1);
 
-    if (class_exists(ConditionalGroups::class)) {
-      acf_localize_data(['cloakwpConditionalFields' => ConditionalGroups::moduleUrl()]);
-    }
-    $assets = new PluginAssets();
-    $script = 'js/block-preview-preload.js';
-    wp_enqueue_script('cloakwp-block-preloads', $assets->url($script),
-      ['acf-blocks', 'jquery', 'wp-data', 'wp-block-editor', 'wp-notices'], (string) filemtime($assets->path($script)), true);
+    Editor::enqueue();
   }
 
   public function respond(): void

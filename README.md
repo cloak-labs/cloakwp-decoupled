@@ -122,13 +122,13 @@ The package registers:
 Menus use WordPress's native navigation APIs. Replace the implementation with
 `useMenuRepository()` when a project needs another source.
 
-When ACF is active, REST requests index its native local-field registry by parent
-before schema construction and field extraction. Field loaders, formatting
-callbacks, and value hooks still run normally. Registry edits invalidate the
-index; custom stores and unsupported queries use their original behavior. Opt
-out with `add_filter('cloakwp/acf/index_fields', '__return_false');` or remove
-`AcfPerformanceProvider` before boot. See [the integration checks](tests/Integration/README.md)
-for coverage and the separate BlockParser index setting.
+[ACF Performance](https://github.com/cloak-labs/cloakwp-acf-performance)
+indexes local ACF fields by parent for admin and REST requests. When that
+plugin is absent, Decoupled keeps its existing REST index. Both respect
+`add_filter('cloakwp/acf/index_fields', '__return_false');`. Custom stores
+and unsupported queries keep their original behavior. See the
+[integration checks](tests/Integration/README.md) for the separate BlockParser
+index setting.
 
 ## Globals
 
@@ -230,9 +230,10 @@ Replace the formatter with `useImageFormatter()`.
 
 ## Preloading saved block previews
 
-Decoupled preloads saved CloakWP iframe previews by default on ACF Pro 6.8
-with v3 blocks, block preloading and the value-aware block parser. Gutenberg
-starts one authenticated request for eligible previews. WordPress reads the
+Install [ACF Performance](https://github.com/cloak-labs/cloakwp-acf-performance)
+to preload signed iframe previews and load forms on selection. With a supported
+ACF Pro release, v3 blocks, block preloading and the value-aware block parser,
+Gutenberg starts one authenticated request for eligible previews. WordPress reads the
 saved post, checks edit permission and signs each iframe.
 
 Forms load on first selection. To have a frequently edited block ready on
@@ -248,74 +249,26 @@ CMS::getInstance()->replaceProvider(
 );
 ```
 
-To keep ACF’s normal requests for a site, call
+To disable signed preview batching, call
 `CMS::getInstance()->removeProvider(BlockPreviewPreloadProvider::class)`.
-Other ACF versions, custom callbacks, identical saved copies, post-meta
-blocks, automatic inline editing and query loops keep native handling.
-A failed or late preview batch leaves ACF in control.
+ACF Performance also works with regular ACF previews. Disable its
+`Feature::LazyForms` to keep native ACF form loading across the whole site.
+Sites without the plugin keep ACF's built-in preview and form requests.
 
 ### Opening a saved form
 
-The editor sends the post, saved block identifier, block name and current
-client ID to `cloakwp_block_form`. The handler checks ACF’s nonce and post
-permissions, finds the single matching block in the current saved post and
-renders ACF controls. The browser never supplies the field schema or values
-to this endpoint.
+ACF Performance checks edit permissions and the nonce, matches the saved block,
+and renders its fields. It owns the Gutenberg selection workaround, partial
+forms, inactive groups, deferred repeater rows and native recovery. Its
+[README](https://github.com/cloak-labs/cloakwp-acf-performance) covers
+version guards, feature switches and repeater settings.
 
-On WordPress 7.1, Gutenberg can treat a missing section ID as selected
-before the first click. If both ends of the selection are empty and that
-comparison succeeds, Decoupled sets both IDs to null. This keeps unrelated
-pattern controls out of the inspector. Existing selections stay intact.
-
-When a repeater or flexible content field follows independent controls,
-the response sends those controls first. Both parts travel in one request
-as newline-delimited JSON. Servers that buffer the response deliver both
-parts together. Compression depends on the host and browser. ACF initializes
-each section and serializes edits once the complete form is available.
-Opening an unchanged form avoids an extra validation request. Subsequent
-edits still use native ACF validation and the existing preview iframe.
-
-With [ACF Abstractions](https://github.com/cloak-labs/acf-abstractions/pull/1),
-the editor can also defer inactive layout controls. When a saved choice
-hides a top-level group, WordPress sends its wrapper and conditional rule.
-Selecting another layout fetches the newly visible groups together. Later
-switches reuse the same controls, including unsaved values. While the
-controls load, Gutenberg waits to save the complete form.
-
-For [repeaters with row summaries](https://github.com/cloak-labs/acf-abstractions/blob/dev/docs/inner-blocks.md#collapsed-repeater-rows),
-the editor imports the row helper on first selection. WordPress sends row
-handles and field names. Gutenberg supplies the saved values. Expanding or
-duplicating a row requests its controls, and Add requests the blank template
-once per mounted form. The same endpoint checks permissions and resolves
-each row against the original saved block. Moving or deleting a collapsed
-row needs no row request. Other repeaters keep their existing behavior.
-
-When a form with row summaries starts with independent radio buttons or
-button groups, WordPress can render those choices before loading the nested
-fields. It uses the keys in a single local field group and ACF’s normal field
-loader. Multiple groups, top-level clones, custom list filters and dependent
-choices use the full field list before streaming. Neither path requests the
-form before selection.
-
-For edits from the mounted form, ACF still checks permissions, validates the
-fields and refreshes the preview. The editor reuses its existing field
-headings and controls. A change from outside the form, such as Undo, uses
-ACF’s normal response. An older version of ACF Abstractions keeps every
-group in the initial form.
-
-A stale block or a failed stream falls back to ACF. On an interrupted stream,
-the editor keeps the fields already mounted. When upgrading ACF, check the
-preload format, expanded editor, switch widths and early edits before
-enabling this integration for the new version.
-
-With [lazy InnerBlocks templates](https://github.com/cloak-labs/acf-abstractions/blob/dev/docs/inner-blocks.md#editor-templates),
-the Add block menu retains every choice. Unused layouts load their controls
-on first Add. Use `lazyTemplates(false)` for fields that require complete
-definitions up front.
-
-If the frontend redirects to a trailing slash, configure the canonical path
-with `->blockPreviewPath('preview-block', trailingSlash: true)` to skip a
-redirect in each iframe.
+Decoupled supplies signed iframe HTML and limits InnerBlocks definitions to
+the layouts used by saved rows through the
+`cloakwp/acf-performance/prepare_form` action. The value-aware parser leaves
+unsaved data and unknown layouts on the full loading path. With lazy templates
+enabled, ACF Abstractions still shows the full Add menu and loads each template
+on first use. Set `lazyTemplates(false)` on fields that need eager templates.
 
 ## Preview URLs
 

@@ -3,7 +3,8 @@
 /** Use a copy of an existing page. The fixture blocks exist only in this process. */
 use CloakWP\Decoupled\Blocks\SavedBlockPreviews;
 use CloakWP\Decoupled\CMS;
-use CloakWP\Decoupled\Blocks\SavedBlockForm;
+use CloakWP\AcfPerformance\Forms\SavedBlockForm;
+use CloakWP\AcfPerformance\Core\SavedBlocks;
 
 $page = get_posts(['post_type' => 'page', 'posts_per_page' => 1, 'cloakwp_virtual_fields' => false])[0] ?? null;
 if (!$page || !function_exists('acf_register_block_type')) {
@@ -23,19 +24,19 @@ $fixture->post_content = '<!-- wp:group -->' . $block . '<!-- /wp:group -->';
 $entries = SavedBlockPreviews::forPost($fixture);
 $entry = reset($entries);
 if (count($entries) !== 1 || $entry['form'] !== '' || !str_contains($entry['html'], 'block-preview-iframe')
-  || !str_contains($entry['html'], 'data-cloakwp-deferred-form="' . key($entries) . '"')
+  || empty($entry['deferred'])
   || !str_contains($entry['html'], 'block_' . key($entries)) || !str_contains($entry['html'], 'token=')) {
   throw new RuntimeException('Expected one signed preview without a form.');
 }
 $hash = key($entries);
 if (!SavedBlockPreviews::supports($fixture)
-  || (SavedBlockPreviews::find($fixture, $hash, 'acf/fixture-preview')['data']['label'] ?? null) !== 'Saved'
-  || SavedBlockPreviews::find($fixture, $hash, 'acf/fixture-custom') !== null) {
+  || (SavedBlocks::find($fixture, $hash, 'acf/fixture-preview')['data']['label'] ?? null) !== 'Saved'
+  || SavedBlocks::find($fixture, $hash, 'acf/fixture-custom') !== null) {
   throw new RuntimeException('Expected the original saved instance only.');
 }
 $complete = SavedBlockPreviews::forPost($fixture, ['acf/fixture-preview']);
 $first = reset($complete);
-if (empty($first['form']) || str_contains($first['html'], 'data-cloakwp-deferred-form')
+if (empty($first['form']) || !empty($first['deferred'])
   || !str_contains($first['html'], 'block-preview-iframe')) {
   throw new RuntimeException('Expected ACF to preload the full form for the configured block.');
 }
@@ -51,7 +52,7 @@ foreach ([
 ] as $excluded) {
   $fixture->post_content = $excluded;
   if (SavedBlockPreviews::forPost($fixture) !== []
-    || SavedBlockPreviews::find($fixture, $hash, 'acf/fixture-preview') !== null) {
+    || SavedBlocks::find($fixture, $hash, 'acf/fixture-preview') !== null) {
     throw new RuntimeException('Expected native ACF handling.');
   }
 }
