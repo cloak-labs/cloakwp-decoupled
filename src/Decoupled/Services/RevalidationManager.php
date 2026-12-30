@@ -7,6 +7,7 @@ namespace CloakWP\Decoupled\Services;
 use CloakWP\Core\Utils;
 use CloakWP\Decoupled\Contracts\FrontendResolver;
 use CloakWP\Decoupled\Frontend;
+use CloakWP\Decoupled\Repositories\AtomicOption;
 
 final class RevalidationManager
 {
@@ -15,6 +16,7 @@ final class RevalidationManager
 
   private \Closure $httpPost;
   private \Closure $clock;
+  private AtomicOption $queue;
 
   public function __construct(
     private readonly FrontendResolver $frontends,
@@ -22,6 +24,7 @@ final class RevalidationManager
     ?callable $httpPost = null,
     ?callable $clock = null,
   ) {
+    $this->queue = new AtomicOption(self::QUEUE_OPTION);
     $this->httpPost = \Closure::fromCallable($httpPost ?? 'wp_remote_post');
     $this->clock = \Closure::fromCallable($clock ?? 'time');
   }
@@ -112,8 +115,8 @@ final class RevalidationManager
 
   public function processRetryQueue(): void
   {
-    $queue = get_option(self::QUEUE_OPTION, []);
-    if (!is_array($queue) || $queue === []) {
+    $snapshot = $this->queue->read();
+    if ($snapshot === []) {
       return;
     }
 
@@ -123,42 +126,53 @@ final class RevalidationManager
     }
 
     $now = ($this->clock)();
-    foreach ($queue as $key => $entry) {
+    foreach ($snapshot as $key => $entry) {
       if (!is_array($entry) || (int) ($entry['nextAttemptAt'] ?? 0) > $now) {
         continue;
       }
 
+      // A lease allows another worker to recover an interrupted request.
+      $claim = $this->queue->change(static function (array &$queue) use ($key, $entry, $now): ?string {
+        if (($queue[$key] ?? null) !== $entry) {
+          return null;
+        }
+        $queue[$key]['nextAttemptAt'] = $now + 300;
+        return $queue[$key]['claim'] = bin2hex(random_bytes(16));
+      });
+      if ($claim === null) {
+        continue;
+      }
+      $this->scheduleRetry();
+
       $frontend = $this->frontends->getFrontend((string) ($entry['frontend'] ?? ''));
       $target = (string) ($entry['target'] ?? '');
       $paths = is_array($entry['paths'] ?? null) ? $entry['paths'] : [];
-      if ($frontend === null || !in_array($target, $this->targets($frontend), true)) {
-        unset($queue[$key]);
-        continue;
-      }
+      $done = $frontend === null || !in_array($target, $this->targets($frontend), true)
+        || $this->send($frontend, $target, $this->normalizePaths($paths), false);
 
-      if ($this->send($frontend, $target, $this->normalizePaths($paths), false)) {
-        unset($queue[$key]);
-        continue;
+      $abandoned = $this->queue->change(static function (array &$queue) use ($key, $claim, $done, $now): bool {
+        // A new enqueue replaces the claim, even when it repeats the same URL.
+        if (($queue[$key]['claim'] ?? null) !== $claim) {
+          return false;
+        }
+        $attempts = (int) ($queue[$key]['attempts'] ?? 0) + 1;
+        if ($done || $attempts >= 8) {
+          unset($queue[$key]);
+          return !$done;
+        }
+        unset($queue[$key]['claim']);
+        $queue[$key]['attempts'] = $attempts;
+        $queue[$key]['nextAttemptAt'] = $now + min(3600, 60 * (2 ** min($attempts, 6)));
+        return false;
+      });
+      if ($abandoned) {
+        error_log("CloakWP abandoned revalidation retries for {$target} after 8 attempts.");
       }
-
-      $attempts = (int) ($entry['attempts'] ?? 0) + 1;
-      if ($attempts >= 8) {
-        error_log("CloakWP abandoned revalidation retries for {$target} after {$attempts} attempts.");
-        unset($queue[$key]);
-        continue;
-      }
-
-      $queue[$key]['attempts'] = $attempts;
-      $queue[$key]['nextAttemptAt'] = $now + min(3600, 60 * (2 ** min($attempts, 6)));
     }
 
-    if ($queue === []) {
-      delete_option(self::QUEUE_OPTION);
-      return;
+    if ($this->queue->read() !== []) {
+      $this->scheduleRetry();
     }
-
-    update_option(self::QUEUE_OPTION, $queue, false);
-    $this->scheduleRetry();
   }
 
   /**
@@ -329,22 +343,18 @@ final class RevalidationManager
    */
   private function enqueue(Frontend $frontend, string $target, array $paths): void
   {
-    $queue = get_option(self::QUEUE_OPTION, []);
-    if (!is_array($queue)) {
-      $queue = [];
-    }
-
     $key = hash('sha256', $frontend->getKey() . '|' . $target);
-    $existingPaths = is_array($queue[$key]['paths'] ?? null) ? $queue[$key]['paths'] : [];
-    $queue[$key] = [
-      'frontend' => $frontend->getKey(),
-      'target' => $target,
-      'paths' => array_values(array_unique([...$existingPaths, ...$paths])),
-      'attempts' => (int) ($queue[$key]['attempts'] ?? 0),
-      'nextAttemptAt' => ($this->clock)() + 60,
-    ];
-
-    update_option(self::QUEUE_OPTION, $queue, false);
+    $now = ($this->clock)();
+    $this->queue->change(static function (array &$queue) use ($key, $frontend, $target, $paths, $now): void {
+      $existing = $queue[$key]['paths'] ?? [];
+      $queue[$key] = [
+        'frontend' => $frontend->getKey(),
+        'target' => $target,
+        'paths' => array_values(array_unique([...$existing, ...$paths])),
+        'attempts' => 0,
+        'nextAttemptAt' => min($now + 60, $queue[$key]['nextAttemptAt'] ?? PHP_INT_MAX),
+      ];
+    });
     $this->scheduleRetry();
   }
 

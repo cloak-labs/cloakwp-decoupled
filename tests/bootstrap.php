@@ -380,7 +380,7 @@ if (!function_exists('wp_is_post_revision')) {
   function wp_is_post_revision($postId): int|false
   {
     return in_array((int) $postId, \CloakWP\Decoupled\Tests\WpStubs::$revisionIds, true)
-      ? (int) $postId
+      ? (int) (\CloakWP\Decoupled\Tests\WpStubs::$posts[$postId]->post_parent ?? $postId)
       : false;
   }
 }

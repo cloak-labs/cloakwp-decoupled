@@ -82,6 +82,36 @@ final class RevalidationManagerTest extends TestCase
     $this->assertCount(2, WpStubs::$remoteRequests);
   }
 
+  public function testInFlightSuccessOrFailureCannotAcknowledgeANewerSave(): void
+  {
+    foreach ([200, 503] as $status) {
+      WpStubs::reset();
+      $frontend = Frontend::make('web', 'https://web.test')->authSecret('secret');
+      $now = 1;
+      $calls = 0;
+      $post = static function () use (&$calls, &$manager, $frontend, $status) {
+        if (++$calls === 2) {
+          $manager->processRetryQueue();
+          $manager->revalidate($frontend, ['/second']);
+          return ['response' => ['code' => $status], 'body' => '{"ok":true}'];
+        }
+        return ['response' => ['code' => 503], 'body' => '{}'];
+      };
+      $manager = new RevalidationManager(
+        new FrontendResolverStub([$frontend]), new MaintenanceState(), $post,
+        static function () use (&$now) { return $now; },
+      );
+      $manager->revalidate($frontend, ['/first']);
+      $now = 70;
+      $manager->processRetryQueue();
+      $entry = array_values(WpStubs::$optionsBySite[1]['cloakwp_decoupled_revalidation_queue'])[0];
+      self::assertSame(3, $calls);
+      self::assertSame(['/first', '/second'], $entry['paths']);
+      self::assertSame(0, $entry['attempts']);
+      self::assertArrayNotHasKey('claim', $entry);
+    }
+  }
+
   public function testQueuesAreIsolatedByMultisiteSiteOptions(): void
   {
     $frontend = Frontend::make('web', 'https://web.test')->authSecret('secret');

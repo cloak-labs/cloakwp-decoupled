@@ -6,126 +6,74 @@ namespace CloakWP\Decoupled\Repositories;
 
 use CloakWP\Decoupled\Contracts\SessionStore;
 
-/**
- * Refresh tokens live in a site option keyed by token hash. Handshake codes
- * use transients so they expire without a sweeper.
- */
+/** The database chooses a single winner when concurrent requests redeem a grant. */
 final class WpSessionStore implements SessionStore
 {
   public const REFRESH_OPTION = 'cloakwp_refresh_tokens';
-
-  public const HANDSHAKE_TRANSIENT_PREFIX = 'cloakwp_hs_';
+  private const HANDSHAKE_OPTION = 'cloakwp_session_handshakes';
 
   public function saveRefreshToken(int $userId, string $tokenHash, int $expiresAt): void
   {
-    $all = $this->allRefresh();
-    $all[$tokenHash] = [
-      'userId' => $userId,
-      'exp' => $expiresAt,
-    ];
-    $this->writeRefresh($all);
+    $this->save(self::REFRESH_OPTION, $tokenHash, ['userId' => $userId, 'exp' => $expiresAt]);
   }
 
   public function consumeRefreshToken(string $tokenHash): ?int
   {
-    $all = $this->allRefresh();
-    $entry = $all[$tokenHash] ?? null;
-    if (!is_array($entry)) {
-      return null;
-    }
-
-    unset($all[$tokenHash]);
-    $this->writeRefresh($all);
-
-    if ((int) ($entry['exp'] ?? 0) < time()) {
-      return null;
-    }
-
+    $entry = $this->take(self::REFRESH_OPTION, $tokenHash);
     return (int) ($entry['userId'] ?? 0) ?: null;
   }
 
   public function revokeRefreshToken(string $tokenHash): void
   {
-    $all = $this->allRefresh();
-    if (!isset($all[$tokenHash])) {
-      return;
-    }
-
-    unset($all[$tokenHash]);
-    $this->writeRefresh($all);
+    $this->take(self::REFRESH_OPTION, $tokenHash);
   }
 
   public function revokeAllRefreshTokens(int $userId): void
   {
-    $kept = [];
-    foreach ($this->allRefresh() as $hash => $entry) {
-      if (!is_array($entry) || (int) ($entry['userId'] ?? 0) === $userId) {
-        continue;
+    (new AtomicOption(self::REFRESH_OPTION))->change(static function (array &$entries) use ($userId): void {
+      foreach ($entries as $hash => $entry) {
+        if ((int) ($entry['userId'] ?? 0) === $userId) {
+          unset($entries[$hash]);
+        }
       }
-      $kept[$hash] = $entry;
-    }
-    $this->writeRefresh($kept);
+    });
   }
 
   public function saveHandshakeCode(string $codeHash, int $userId, string $purpose, int $expiresAt): void
   {
-    $ttl = max(1, $expiresAt - time());
-    set_transient(self::HANDSHAKE_TRANSIENT_PREFIX . $codeHash, [
-      'userId' => $userId,
-      'purpose' => $purpose,
-      'exp' => $expiresAt,
-    ], $ttl);
+    $this->save(self::HANDSHAKE_OPTION, $codeHash, [
+      'userId' => $userId, 'purpose' => $purpose, 'exp' => $expiresAt,
+    ]);
   }
 
   public function consumeHandshakeCode(string $codeHash): ?array
   {
-    $key = self::HANDSHAKE_TRANSIENT_PREFIX . $codeHash;
-    $stored = get_transient($key);
-    delete_transient($key);
-    if (!is_array($stored) || !isset($stored['userId'], $stored['purpose'])) {
+    $entry = $this->take(self::HANDSHAKE_OPTION, $codeHash);
+    if (!isset($entry['userId'], $entry['purpose'])) {
       return null;
     }
-
-    if ((int) ($stored['exp'] ?? 0) < time()) {
-      return null;
-    }
-
-    return [
-      'userId' => (int) $stored['userId'],
-      'purpose' => (string) $stored['purpose'],
-    ];
+    return ['userId' => (int) $entry['userId'], 'purpose' => (string) $entry['purpose']];
   }
 
-  /**
-   * @return array<string, array{userId: int, exp: int}>
-   */
-  private function allRefresh(): array
+  private function save(string $option, string $key, array $record): void
   {
-    $stored = get_option(self::REFRESH_OPTION, []);
-    if (!is_array($stored)) {
-      return [];
-    }
-
     $now = time();
-    $kept = [];
-    foreach ($stored as $hash => $entry) {
-      if (!is_string($hash) || !is_array($entry) || (int) ($entry['exp'] ?? 0) < $now) {
-        continue;
+    (new AtomicOption($option))->change(static function (array &$entries) use ($key, $record, $now): void {
+      foreach ($entries as $hash => $entry) {
+        if ((int) ($entry['exp'] ?? 0) <= $now) {
+          unset($entries[$hash]);
+        }
       }
-      $kept[$hash] = [
-        'userId' => (int) ($entry['userId'] ?? 0),
-        'exp' => (int) $entry['exp'],
-      ];
-    }
-
-    return $kept;
+      $entries[$key] = $record;
+    });
   }
 
-  /**
-   * @param array<string, array{userId: int, exp: int}> $tokens
-   */
-  private function writeRefresh(array $tokens): void
+  private function take(string $option, string $key): ?array
   {
-    update_option(self::REFRESH_OPTION, $tokens, false);
+    return (new AtomicOption($option))->change(static function (array &$entries) use ($key): ?array {
+      $entry = $entries[$key] ?? null;
+      unset($entries[$key]);
+      return is_array($entry) && (int) ($entry['exp'] ?? 0) > time() ? $entry : null;
+    });
   }
 }

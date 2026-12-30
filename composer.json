@@ -4,7 +4,7 @@
   "type": "wordpress-muplugin",
   "license": "LGPL-3.0-only",
   "require": {
-    "php": ">=8.2",
+    "php": ">=8.4",
     "cloakwp/block-parser": "dev-main",
     "cloakwp/core": "dev-main",
     "cloakwp/hook-modifiers": "dev-main",

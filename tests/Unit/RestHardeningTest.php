@@ -12,6 +12,8 @@ use CloakWP\Decoupled\Frontend;
 use CloakWP\Decoupled\Providers\CorsProvider;
 use CloakWP\Decoupled\Providers\MaintenanceProvider;
 use CloakWP\Decoupled\Providers\RestEndpointsProvider;
+use CloakWP\Decoupled\Providers\ImageLibraryProvider;
+use CloakWP\Decoupled\Providers\SessionAuthProvider;
 use CloakWP\Decoupled\Repositories\AcfGlobalsRepository;
 use CloakWP\Decoupled\Rest\Handlers\GetGlobal;
 use CloakWP\Decoupled\Rest\Handlers\ListGlobals;
@@ -29,12 +31,32 @@ final class RestHardeningTest extends TestCase
     CMS::resetInstance();
   }
 
+  public function testContentRoutesCanRunWithoutImageSearchOrSessionHooks(): void
+  {
+    $cms = CMS::getInstance(WpContext::new()->force(WpContext::REST))
+      ->frontends([Frontend::make('web', 'https://web.test')])
+      ->removeProvider(SessionAuthProvider::class)
+      ->removeProvider(ImageLibraryProvider::class);
+    foreach ($cms->providers() as $provider) {
+      if ($provider instanceof RestEndpointsProvider) {
+        $provider->boot($cms);
+      }
+      self::assertNotInstanceOf(SessionAuthProvider::class, $provider);
+      self::assertNotInstanceOf(ImageLibraryProvider::class, $provider);
+    }
+    WpStubs::runAction('rest_api_init');
+    self::assertCount(7, WpStubs::$restRoutes);
+    self::assertSame([], array_values(array_filter(array_column(WpStubs::$restRoutes, 'path'),
+      static fn($path) => str_starts_with($path, '/auth/') || str_starts_with($path, '/image-library')
+    )));
+  }
+
   public function testCoreRestApiRegistersExistingContractsWithInvokableHandlers(): void
   {
     $cms = CMS::getInstance(WpContext::new()->force(WpContext::REST))
       ->frontends([Frontend::make('web', 'https://web.test')]);
     foreach ($cms->providers() as $provider) {
-      if (!$provider instanceof RestEndpointsProvider) {
+      if (!$provider instanceof RestEndpointsProvider && !$provider instanceof ImageLibraryProvider && !$provider instanceof SessionAuthProvider) {
         $cms->removeProvider($provider::class);
       }
     }
@@ -42,7 +64,7 @@ final class RestHardeningTest extends TestCase
     $cms->boot();
     WpStubs::runAction('rest_api_init');
 
-    $this->assertCount(14, WpStubs::$restRoutes);
+    $this->assertCount(13, WpStubs::$restRoutes);
     $this->assertSame(['cloakwp'], array_values(array_unique(array_column(WpStubs::$restRoutes, 'namespace'))));
     $this->assertSame([
       '/menus',
@@ -56,7 +78,6 @@ final class RestHardeningTest extends TestCase
       '/auth/establish-session',
       '/auth/establish-logout',
       '/auth/logout',
-      '/auth/generate',
       '/image-library',
       '/image-library/filters',
     ], array_column(WpStubs::$restRoutes, 'path'));

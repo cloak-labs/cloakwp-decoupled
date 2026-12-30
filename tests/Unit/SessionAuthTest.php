@@ -6,7 +6,6 @@ namespace CloakWP\Decoupled\Tests\Unit;
 
 use CloakWP\Decoupled\CMS;
 use CloakWP\Decoupled\Frontend;
-use CloakWP\Decoupled\Providers\RestEndpointsProvider;
 use CloakWP\Decoupled\Providers\SessionAuthProvider;
 use CloakWP\Decoupled\Services\SessionManager;
 use CloakWP\Decoupled\Services\SessionTokenCodec;
@@ -30,6 +29,26 @@ final class SessionAuthTest extends TestCase
     $this->now = 1_700_000_000;
     WpStubs::$users[1] = new WP_User(1, 'editor', 'Editor');
     WpStubs::$passwords['editor'] = 'secret';
+  }
+
+  public function testStoredGrantsAreSingleUseAndScopedToTheActiveSite(): void
+  {
+    $store = new \CloakWP\Decoupled\Repositories\WpSessionStore();
+    $store->saveRefreshToken(1, 'first', time() + 100);
+    $store->saveRefreshToken(2, 'second', time() + 100);
+    $store->saveHandshakeCode('login', 1, 'login', time() + 60);
+    WpStubs::$siteId = 2;
+    self::assertNull($store->consumeRefreshToken('first'));
+    self::assertNull($store->consumeHandshakeCode('login'));
+    WpStubs::$siteId = 1;
+    $store->revokeAllRefreshTokens(2);
+    self::assertNull($store->consumeRefreshToken('second'));
+    self::assertSame(1, $store->consumeRefreshToken('first'));
+    self::assertNull($store->consumeRefreshToken('first'));
+    self::assertSame(['userId' => 1, 'purpose' => 'login'], $store->consumeHandshakeCode('login'));
+    self::assertNull($store->consumeHandshakeCode('login'));
+    $store->saveRefreshToken(1, 'expired', time() - 1);
+    self::assertNull($store->consumeRefreshToken('expired'));
   }
 
   public function testPasswordGrantSucceedsAndInvokesWpAuthenticate(): void
@@ -300,7 +319,7 @@ final class SessionAuthTest extends TestCase
     $cms = CMS::getInstance(WpContext::new()->force(WpContext::REST))
       ->frontends([Frontend::make('web', 'https://web.test')]);
     foreach ($cms->providers() as $provider) {
-      if (!$provider instanceof RestEndpointsProvider) {
+      if (!$provider instanceof SessionAuthProvider) {
         $cms->removeProvider($provider::class);
       }
     }
@@ -312,7 +331,7 @@ final class SessionAuthTest extends TestCase
     $this->assertNotContains('/is-logged-in', $paths);
     $this->assertContains('/auth/authorize', $paths);
     $this->assertContains('/auth/establish-session', $paths);
-    $this->assertContains('/auth/generate', $paths);
+    $this->assertNotContains('/auth/generate', $paths);
   }
 
   private function manager(?callable $authorizationCodeRedeemer = null): SessionManager

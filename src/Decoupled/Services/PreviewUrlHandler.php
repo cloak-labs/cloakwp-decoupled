@@ -32,9 +32,10 @@ final class PreviewUrlHandler
   {
     $postId = is_object($post) ? (int) ($post->ID ?? 0) : (int) $post;
     $revisionId = 0;
-    if (is_object($post) && (int) ($post->post_parent ?? 0) > 0) {
+    $parent = $postId > 0 ? wp_is_post_revision($postId) : false;
+    if ($parent !== false) {
       $revisionId = $postId;
-      $postId = (int) $post->post_parent;
+      $postId = (int) $parent;
     }
 
     if ($postId <= 0) {

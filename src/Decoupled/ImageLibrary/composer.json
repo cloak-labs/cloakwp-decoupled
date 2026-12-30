@@ -1,0 +1,15 @@
+{
+  "name": "cloakwp/image-library",
+  "type": "library",
+  "description": "Query WordPress attachments and register image library REST routes.",
+  "license": "LGPL-3.0-only",
+  "require": {
+    "php": ">=8.2",
+    "cloakwp/core": "dev-main"
+  },
+  "autoload": {
+    "psr-4": {
+      "CloakWP\\Decoupled\\ImageLibrary\\": "./"
+    }
+  }
+}

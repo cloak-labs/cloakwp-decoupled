@@ -21,7 +21,7 @@
  * Author URI:        https://github.com/cloak-labs
  * License:           LGPL-3.0-only
  * License URI:       https://www.gnu.org/licenses/lgpl-3.0.html
- * Requires PHP:      8.2
+ * Requires PHP:      8.4
  * Text Domain:       cloakwp
  * Domain Path:       /languages
  */

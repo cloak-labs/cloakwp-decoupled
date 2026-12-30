@@ -4,7 +4,13 @@ declare(strict_types=1);
 
 namespace CloakWP\Decoupled\Providers;
 
+use CloakWP\Core\Rest\RestApi;
+use CloakWP\Core\Rest\Route;
 use CloakWP\Decoupled\CMS;
+use CloakWP\Decoupled\Rest\Handlers\Authorize;
+use CloakWP\Decoupled\Rest\Handlers\EstablishLogout;
+use CloakWP\Decoupled\Rest\Handlers\EstablishSession;
+use CloakWP\Decoupled\Rest\Handlers\Logout;
 use CloakWP\Decoupled\Services\SessionManager;
 
 /**
@@ -21,6 +27,10 @@ final class SessionAuthProvider implements ServiceProvider
   {
     if (!$this->shouldRegister($cms)) {
       return;
+    }
+
+    if ($cms->context()->isRest()) {
+      $this->registerRoutes($cms);
     }
 
     add_filter('determine_current_user', static function ($userId) use ($cms) {
@@ -93,6 +103,71 @@ final class SessionAuthProvider implements ServiceProvider
 
       return array_values(array_unique($hosts));
     });
+  }
+
+  private function registerRoutes(CMS $cms): void
+  {
+    $session = $cms->session();
+    RestApi::make('cloakwp')
+      ->routes([
+        Route::post('/auth/authorize', new Authorize($session))
+          ->public()
+          ->args([
+            'grant_type' => [
+              'type' => 'string',
+              'required' => true,
+            ],
+            'username' => [
+              'type' => 'string',
+              'required' => false,
+            ],
+            'password' => [
+              'type' => 'string',
+              'required' => false,
+            ],
+            'refresh_token' => [
+              'type' => 'string',
+              'required' => false,
+            ],
+            'code' => [
+              'type' => 'string',
+              'required' => false,
+            ],
+          ]),
+        Route::get('/auth/establish-session', new EstablishSession($session))
+          ->public()
+          ->args([
+            'code' => [
+              'type' => 'string',
+              'required' => true,
+            ],
+            'redirect' => [
+              'type' => 'string',
+              'required' => true,
+            ],
+          ]),
+        Route::get('/auth/establish-logout', new EstablishLogout($session))
+          ->public()
+          ->args([
+            'code' => [
+              'type' => 'string',
+              'required' => true,
+            ],
+            'redirect' => [
+              'type' => 'string',
+              'required' => true,
+            ],
+          ]),
+        Route::post('/auth/logout', new Logout($session))
+          ->public()
+          ->args([
+            'refresh_token' => [
+              'type' => 'string',
+              'required' => true,
+            ],
+          ]),
+      ])
+      ->register();
   }
 
   private function shouldRegister(CMS $cms): bool

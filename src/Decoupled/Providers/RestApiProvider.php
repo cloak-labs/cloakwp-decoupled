@@ -70,8 +70,13 @@ final class RestApiProvider implements ServiceProvider
         unset($modified['content']);
       }
 
-      if (isset($modified['meta']) && ($modified['meta']['footnotes'] ?? null) == '') {
-        unset($modified['meta']);
+      if (is_array($modified['meta'] ?? null)) {
+        if (($modified['meta']['footnotes'] ?? null) === '') {
+          unset($modified['meta']['footnotes']);
+        }
+        if ($modified['meta'] === []) {
+          unset($modified['meta']);
+        }
       }
 
       if (isset($response->data['title'])) {

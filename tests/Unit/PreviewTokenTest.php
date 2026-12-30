@@ -7,10 +7,31 @@ namespace CloakWP\Decoupled\Tests\Unit;
 use CloakWP\Decoupled\Frontend;
 use CloakWP\Decoupled\Services\PreviewToken;
 use CloakWP\Decoupled\Services\PreviewUrlHandler;
+use CloakWP\Decoupled\Tests\WpStubs;
 use PHPUnit\Framework\TestCase;
 
 final class PreviewTokenTest extends TestCase
 {
+  public function testNestedPagesAndTheirRevisionsUseTheChildPath(): void
+  {
+    WpStubs::reset();
+    WpStubs::$posts[20] = (object) [
+      'ID' => 20, 'post_status' => 'publish', 'post_parent' => 10, 'permalink' => 'https://web.test/a/b/',
+    ];
+    WpStubs::$posts[21] = (object) ['ID' => 21, 'post_parent' => 20, 'post_type' => 'revision'];
+    WpStubs::$revisionIds = [21];
+    $tokens = new PreviewToken(static fn() => 'fixture');
+    $urls = new PreviewUrlHandler($tokens);
+    foreach ([20, 21, WpStubs::$posts[20], WpStubs::$posts[21]] as $post) {
+      $url = $urls->forPost(Frontend::make('web', 'https://web.test'), $post);
+      parse_str((string) parse_url($url, PHP_URL_QUERY), $params);
+      self::assertSame('20', $params['postId']);
+      self::assertSame(($post->ID ?? $post) === 21 ? '21' : '', $params['revisionId']);
+      self::assertSame('/a/b/', $params['pathname']);
+      self::assertSame('post-20', $tokens->verify($params['token'])['previewKey']);
+    }
+  }
+
   public function testIssuesSignedClaimsWithTwelveHourDefault(): void
   {
     $tokens = new PreviewToken(static fn(): string => 'test-secret', static fn(): int => 1000);
