@@ -59,6 +59,17 @@ final class PreviewTokenTest extends TestCase
     $this->assertSame('/about', $payload['pathname']);
   }
 
+  public function testTrailingSlashInBlockPreviewPathIsExplicit(): void
+  {
+    $urls = new PreviewUrlHandler(new PreviewToken(static fn(): string => 'test-secret'));
+    $frontend = Frontend::make('web', 'https://web.test');
+    foreach ([false, true] as $trailingSlash) {
+      $frontend->blockPreviewPath('/blocks/preview/', trailingSlash: $trailingSlash);
+      $url = $urls->forBlock($frontend, 'block_123', '/');
+      $this->assertSame($trailingSlash ? '/blocks/preview/' : '/blocks/preview', parse_url($url, PHP_URL_PATH));
+    }
+  }
+
   public function testBindsWpOriginIntoIssuedToken(): void
   {
     $tokens = new PreviewToken(static fn(): string => 'test-secret', static fn(): int => 1000);

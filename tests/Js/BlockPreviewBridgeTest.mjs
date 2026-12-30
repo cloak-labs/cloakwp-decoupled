@@ -436,6 +436,22 @@ test("refresh accepts a cleared gallery without preserving removed images", asyn
   assert.equal(harness.previewMessages.at(-1).payload.blockData.data.images.length, 0);
 });
 
+test("ordinary form responses keep the signed key of the mounted preload", async () => {
+  const editorKey = "block_hero";
+  const protocolKey = "block_preloaded";
+  const harness = await createBridgeHarness({
+    editorKey, protocolKey, blockData: { name: "acf/hero", data: { h1: "Original" } },
+  });
+  const request = harness.startServerRequest();
+  request.complete();
+  harness.renderPreview(previewHtml(editorKey, editorKey, {
+    name: "acf/hero", data: { h1: "Updated" },
+  }), false);
+  const { payload } = harness.previewMessages.at(-1);
+  assert.equal(payload.previewKey, protocolKey);
+  assert.equal(payload.blockData.data.h1, "Updated");
+});
+
 test("refresh drops the preload alias when the new token uses the editor key", async () => {
   const editorKey = "block_images";
   const harness = await createBridgeHarness({

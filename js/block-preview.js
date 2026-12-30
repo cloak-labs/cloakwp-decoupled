@@ -2321,7 +2321,9 @@
       }
 
       if (hasBlockData) {
-        const tokenKey = parseTokenPreviewKeyFromHtml(html);
+        // ACF rewrites a preloaded shell's DOM key to the client ID. The
+        // mounted iframe still verifies messages against its original grant.
+        const tokenKey = parseTokenPreviewKeyFromHtml(htmlCache.get(key) || html);
         if (tokenKey) linkPreviewKeys(key, tokenKey);
         storeAndFlush(key, blockData, isPageDark, { authoritative: true });
       }

@@ -122,13 +122,13 @@ The package registers:
 Menus use WordPress's native navigation APIs. Replace the implementation with
 `useMenuRepository()` when a project needs another source.
 
-When ACF is active, REST requests index its native local-field registry by parent
-before schema construction and field extraction. Field loaders, formatting
-callbacks, and value hooks still run normally. Registry edits invalidate the
-index; custom stores and unsupported queries use their original behavior. Opt
-out with `add_filter('cloakwp/acf/index_fields', '__return_false');` or remove
-`AcfPerformanceProvider` before boot. See [the integration checks](tests/Integration/README.md)
-for coverage and the separate BlockParser index setting.
+[ACF Performance](https://github.com/cloak-labs/cloakwp-acf-performance)
+indexes local ACF fields by parent for admin and REST requests. When that
+plugin is absent, Decoupled keeps its existing REST index. Both respect
+`add_filter('cloakwp/acf/index_fields', '__return_false');`. Custom stores
+and unsupported queries keep their original behavior. See the
+[integration checks](tests/Integration/README.md) for the separate BlockParser
+index setting.
 
 ## Globals
 
@@ -227,6 +227,48 @@ them from the WordPress server. This avoids server-side requests to untrusted
 hosts.
 
 Replace the formatter with `useImageFormatter()`.
+
+## Preloading saved block previews
+
+Install [ACF Performance](https://github.com/cloak-labs/cloakwp-acf-performance)
+to preload signed iframe previews and load forms on selection. With a supported
+ACF Pro release, v3 blocks, block preloading and the value-aware block parser,
+Gutenberg starts one authenticated request for eligible previews. WordPress reads the
+saved post, checks edit permission and signs each iframe.
+
+Forms load on first selection. To have a frequently edited block ready on
+page open, replace the provider before the CMS boots. A large form in this
+request can delay every preview.
+
+```php
+use CloakWP\Decoupled\Providers\BlockPreviewPreloadProvider;
+
+CMS::getInstance()->replaceProvider(
+  BlockPreviewPreloadProvider::class,
+  new BlockPreviewPreloadProvider(preloadForms: ['acf/hero']),
+);
+```
+
+To disable signed preview batching, call
+`CMS::getInstance()->removeProvider(BlockPreviewPreloadProvider::class)`.
+ACF Performance also works with regular ACF previews. Disable its
+`Feature::LazyForms` to keep native ACF form loading across the whole site.
+Sites without the plugin keep ACF's built-in preview and form requests.
+
+### Opening a saved form
+
+ACF Performance checks edit permissions and the nonce, matches the saved block,
+and renders its fields. It owns the Gutenberg selection workaround, partial
+forms, inactive groups, deferred repeater rows and native recovery. Its
+[README](https://github.com/cloak-labs/cloakwp-acf-performance) covers
+version guards, feature switches and repeater settings.
+
+Decoupled supplies signed iframe HTML and limits InnerBlocks definitions to
+the layouts used by saved rows through the
+`cloakwp/acf-performance/prepare_form` action. The value-aware parser leaves
+unsaved data and unknown layouts on the full loading path. With lazy templates
+enabled, ACF Abstractions still shows the full Add menu and loads each template
+on first use. Set `lazyTemplates(false)` on fields that need eager templates.
 
 ## Preview URLs
 

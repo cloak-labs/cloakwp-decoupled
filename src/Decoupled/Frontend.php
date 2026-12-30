@@ -74,10 +74,10 @@ final class Frontend
     return $this;
   }
 
-  public function blockPreviewPath(string $path): static
+  public function blockPreviewPath(string $path, bool $trailingSlash = false): static
   {
     $this->assertConfigurable();
-    $this->settings['blockPreviewPath'] = $this->removeWrappingSlashes($path);
+    $this->settings['blockPreviewPath'] = $this->removeWrappingSlashes($path) . ($trailingSlash ? '/' : '');
     return $this;
   }
 

@@ -2,12 +2,14 @@
 
 These checks use real WordPress/ACF APIs and existing local content. They do not
 write content or options. Run from a bootable WordPress installation with this
-package loaded and at least two attachments:
+package loaded and at least two attachments. The block preview check also
+requires the companion ACF Performance plugin and ACF Pro.
 
 ```sh
 wp eval-file /path/to/cloakwp-decoupled/tests/Integration/PostTermsWordPress.php --url=https://wp.localhost/hyland/
 wp eval-file /path/to/cloakwp-decoupled/tests/Integration/AcfMediaWordPress.php --url=https://wp.localhost/hyland/
 wp eval-file /path/to/cloakwp-decoupled/tests/Integration/AcfIndexWordPress.php --url=https://wp.localhost/hyland/
+wp eval-file /path/to/cloakwp-decoupled/tests/Integration/BlockPreviewsWordPress.php --url=https://wp.localhost/elmworth/
 ```
 
 The term check compares native queries with primed-cache reads, custom filters,
