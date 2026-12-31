@@ -77,10 +77,21 @@ final class ImageFormattingProvider implements ServiceProvider
       return $parsedBlock;
     }, 20, 1);
 
-    add_filter('cloakwp/eloquent/posts/post_type=attachment', function ($attachments) use ($formatter) {
+    add_filter('cloakwp/eloquent/posts/post_type=attachment', static function ($attachments) use ($formatter): array {
+      // Post::toArray() passes one row. Older HookModifiers wrapped it in an
+      // argument list. Image blocks consume a list of formatted images either way.
+      if (!is_array($attachments)) {
+        return [];
+      }
+      if (isset($attachments['ID'])) {
+        $attachments = [$attachments];
+      }
+
       $formatted = [];
       foreach ($attachments as $attachment) {
-        $formatted[] = $formatter->format($attachment['ID']);
+        if (is_array($attachment) && isset($attachment['ID'])) {
+          $formatted[] = $formatter->format($attachment['ID']);
+        }
       }
 
       return $formatted;
