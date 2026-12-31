@@ -109,7 +109,7 @@ try {
     $GLOBALS['acf_stores']['local-fields'] = $original;
     AcfPerformanceProvider::indexFields();
     $optimized = $GLOBALS['acf_stores']['local-fields'];
-    if (!$optimized instanceof IndexedAcfFieldStore) throw new RuntimeException('Native registry not indexed.');
+    if (!$optimized instanceof IndexedAcfFieldStore && !$optimized instanceof \CloakWP\AcfPerformance\Core\IndexedAcfFieldStore) throw new RuntimeException('Native registry not indexed.');
     AcfPerformanceProvider::indexFields();
     $same($optimized, $GLOBALS['acf_stores']['local-fields'], 'Repeated installation wrapped the index again.');
 

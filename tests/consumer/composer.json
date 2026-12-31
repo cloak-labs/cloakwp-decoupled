@@ -1,0 +1,33 @@
+{
+  "name": "cloakwp/decoupled-consumer-test",
+  "type": "project",
+  "license": "LGPL-3.0-only",
+  "description": "Disposable WordPress consumer of a Decoupled release candidate.",
+  "repositories": [
+    {
+      "type": "path",
+      "url": "./candidate",
+      "options": {
+        "symlink": false,
+        "versions": { "cloakwp/decoupled": "2.0.0" }
+      }
+    }
+  ],
+  "require": {
+    "php": ">=8.4",
+    "cloakwp/block-parser": "dev-main",
+    "cloakwp/core": "dev-main",
+    "cloakwp/decoupled": "2.0.0",
+    "cloakwp/hook-modifiers": "dev-main",
+    "cloakwp/virtual-fields": "dev-main",
+    "composer/installers": "^2.4"
+  },
+  "config": {
+    "allow-plugins": { "composer/installers": true, "franzl/studio": false }
+  },
+  "extra": {
+    "installer-paths": {
+      "wp-content/mu-plugins/decoupled/": ["cloakwp/decoupled"]
+    }
+  }
+}

@@ -23,6 +23,7 @@ use CloakWP\Decoupled\Providers\DraftSlugsProvider;
 use CloakWP\Decoupled\Providers\EditorAssetsProvider;
 use CloakWP\Decoupled\Providers\FrontendLinksProvider;
 use CloakWP\Decoupled\Providers\ImageFormattingProvider;
+use CloakWP\Decoupled\Providers\ImageLibraryProvider;
 use CloakWP\Decoupled\Providers\MaintenanceProvider;
 use CloakWP\Decoupled\Providers\PreviewProvider;
 use CloakWP\Decoupled\Providers\RevalidationProvider;
@@ -99,7 +100,7 @@ final class CMS implements FrontendResolver
 
   private RevalidationManager $revalidation;
 
-  private SessionManager $session;
+  private ?SessionManager $session = null;
 
   /** @var list<\CloakWP\Core\Enqueue\Stylesheet|\CloakWP\Core\Enqueue\Script> */
   private array $assets = [];
@@ -128,7 +129,6 @@ final class CMS implements FrontendResolver
     $this->previewToken = new PreviewToken();
     $this->previewUrls = new PreviewUrlHandler($this->previewToken);
     $this->revalidation = new RevalidationManager($this, $this->maintenance);
-    $this->session = $this->createDefaultSession();
     $this->providers = $this->defaultProviders();
   }
 
@@ -261,7 +261,7 @@ final class CMS implements FrontendResolver
 
   public function session(): SessionManager
   {
-    return $this->session;
+    return $this->session ??= $this->createDefaultSession();
   }
 
   public function useSession(SessionManager $session): static
@@ -657,6 +657,7 @@ final class CMS implements FrontendResolver
       new EditorAssetsProvider(),
       new RestEndpointsProvider(),
       new SessionAuthProvider(),
+      new ImageLibraryProvider(),
       new BlockParserProvider(),
       new VirtualFieldsProvider(),
       new CorsProvider(),

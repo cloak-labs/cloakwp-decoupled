@@ -11,15 +11,35 @@ absent, those paths no-op.
 
 ## Installation
 
-```bash
-composer require cloakwp/decoupled
+This branch contains the 2.x development API. It requires PHP 8.4, DOM and
+Composer. A plain stable install of 0.0.38 uses the older
+`CloakWP\DecoupledCMS` bootstrap. Use the matching tag's README for that version.
+
+For a reproducible build from this checkout, run the following in an empty
+staging directory with a copy of the source archive, including composer.lock.
+
+```sh
+composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+php tests/catalog-install.php
+php tests/provider-install.php
 ```
 
-The Composer package type is `wordpress-muplugin`. It's recommended to load it with `roots/bedrock-autoloader`. Other WordPress installations need an
-MU-plugin loader that requires `decoupled/cloakwp-decoupled.php`.
+Install the built directory (including vendor) as
+`wp-content/mu-plugins/decoupled`. Add a top-level MU plugin that requires
+`__DIR__ . '/decoupled/cloakwp-decoupled.php'` unless your host already
+loads nested MU plugins. Bedrock with an existing Composer root should
+load a single dependency tree. The development branches of Core, Block
+Parser, Hook Modifiers and Virtual Fields need explicit root allowances.
+The consumer fixture in `tests/consumer` shows the exact requirements.
 
-The repository can also be installed as a traditional plugin under a folder
-named `decoupled`.
+When moving from 0.0.38, disable the previous plugin loader, move the old plugin directory outside the web root and run
+`composer remove cloakwp/decoupled` before changing the installer path.
+Changing the path during a single update can leave a stale plugin directory.
+Check that the old directory is gone and replace the
+`CloakWP\DecoupledCMS` bootstrap with the configuration below and set up the
+named frontend before init. Verify the globals allowlist and the legacy
+`/options` alias in staging. Keep a copy of the old root lock and loader
+together for rollback.
 
 ## Basic configuration
 
@@ -117,7 +137,6 @@ The package registers:
 - `/wp-json/cloakwp/auth/establish-session`
 - `/wp-json/cloakwp/auth/establish-logout`
 - `/wp-json/cloakwp/auth/logout`
-- `/wp-json/cloakwp/auth/generate` (reserved; returns 501)
 
 Menus use WordPress's native navigation APIs. Replace the implementation with
 `useMenuRepository()` when a project needs another source.
@@ -193,8 +212,29 @@ the frontend `/api/cloakwp/auth/logout` endpoint so the decoupled frontend sessi
 on the same trip. `wp_safe_redirect()` only allows the CMS host by default; CloakWP adds
 each configured frontend host to `allowed_redirect_hosts` so that hop is not stripped.
 
-`GET /cloakwp/auth/generate` and `LoginForm strategy="redirect"` are reserved
-for a later SSO/2FA bounce through `wp-login.php`. They are not implemented.
+The unimplemented `/auth/generate` route is no longer registered. On upgrade,
+an in-flight browser handoff from the previous transient store expires within
+one minute. Start that login again. Existing refresh records keep their format.
+
+### Optional providers
+
+Browser sessions and image discovery are enabled by default for compatibility.
+For a content-only installation, remove the two providers before boot.
+
+```php
+CMS::getInstance()
+  ->removeProvider(\CloakWP\Decoupled\Providers\SessionAuthProvider::class)
+  ->removeProvider(\CloakWP\Decoupled\Providers\ImageLibraryProvider::class);
+```
+
+Machine authentication, media formatting and signed previews remain available.
+The source distribution includes the Composer libraries under
+`src/Decoupled/Sessions` and `src/Decoupled/ImageLibrary`. Each can also be
+installed from its directory in a separate project. Pass a formatter callable
+to `ImageLibrary\Routes::register()`. Use the
+`cloakwp/image-library/project_image_meta_keys` and
+`cloakwp/image-library/project_subtitle_keys` filters to add portfolio gallery
+and location fields. Check the filters before upgrading an existing portfolio.
 
 ### Legacy JWT machine auth
 

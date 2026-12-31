@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a856c21d51a960afb40b24cdebb2620e",
+    "content-hash": "a8889b926c49c7fe79ea1df3b8dc46b5",
     "packages": [
         {
             "name": "cloakwp/block-parser",
@@ -12,20 +12,28 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/cloak-labs/wp-block-parser.git",
-                "reference": "8ae450201e044c0c20e18e7d667e7c5a121e8214"
+                "reference": "0fcccb408e3ebb522b6179e63ad7ab20b3b34791"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/cloak-labs/wp-block-parser/zipball/8ae450201e044c0c20e18e7d667e7c5a121e8214",
-                "reference": "8ae450201e044c0c20e18e7d667e7c5a121e8214",
+                "url": "https://api.github.com/repos/cloak-labs/wp-block-parser/zipball/0fcccb408e3ebb522b6179e63ad7ab20b3b34791",
+                "reference": "0fcccb408e3ebb522b6179e63ad7ab20b3b34791",
                 "shasum": ""
             },
             "require": {
                 "cloakwp/hook-modifiers": "dev-main",
                 "composer/installers": "^2.2",
+                "ext-dom": "*",
                 "franzl/studio": "*",
-                "php": ">=7.4",
+                "php": ">=8.4"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^11.0 || ^12.0",
+                "roots/wordpress-no-content": "^6.7",
                 "tburry/pquery": "^1.1"
+            },
+            "suggest": {
+                "tburry/pquery": "Optional legacy HTML adapter for compatibility checks and benchmarks."
             },
             "default-branch": true,
             "type": "library",
@@ -43,7 +51,7 @@
                 "issues": "https://github.com/cloak-labs/wp-block-parser/issues",
                 "source": "https://github.com/cloak-labs/wp-block-parser/tree/main"
             },
-            "time": "2026-08-26T21:39:30+00:00"
+            "time": "2026-11-13T18:49:25+00:00"
         },
         {
             "name": "cloakwp/core",
@@ -126,12 +134,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/cloak-labs/wp-virtual-fields.git",
-                "reference": "3e1c3c5b53918e40902954ab492c8224f27d052f"
+                "reference": "2c81d0be83c8df3227aafa14c475bf756a66f3ef"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/cloak-labs/wp-virtual-fields/zipball/3e1c3c5b53918e40902954ab492c8224f27d052f",
-                "reference": "3e1c3c5b53918e40902954ab492c8224f27d052f",
+                "url": "https://api.github.com/repos/cloak-labs/wp-virtual-fields/zipball/2c81d0be83c8df3227aafa14c475bf756a66f3ef",
+                "reference": "2c81d0be83c8df3227aafa14c475bf756a66f3ef",
                 "shasum": ""
             },
             "require": {
@@ -157,20 +165,20 @@
                 "issues": "https://github.com/cloak-labs/wp-virtual-fields/issues",
                 "source": "https://github.com/cloak-labs/wp-virtual-fields/tree/main"
             },
-            "time": "2026-08-27T03:01:16+00:00"
+            "time": "2026-10-06T01:35:26+00:00"
         },
         {
             "name": "composer/installers",
-            "version": "v2.3.0",
+            "version": "v2.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/composer/installers.git",
-                "reference": "12fb2dfe5e16183de69e784a7b84046c43d97e8e"
+                "reference": "d4ed731e9e1a7c13de31273d536a718f3dffcb16"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/composer/installers/zipball/12fb2dfe5e16183de69e784a7b84046c43d97e8e",
-                "reference": "12fb2dfe5e16183de69e784a7b84046c43d97e8e",
+                "url": "https://api.github.com/repos/composer/installers/zipball/d4ed731e9e1a7c13de31273d536a718f3dffcb16",
+                "reference": "d4ed731e9e1a7c13de31273d536a718f3dffcb16",
                 "shasum": ""
             },
             "require": {
@@ -178,12 +186,12 @@
                 "php": "^7.2 || ^8.0"
             },
             "require-dev": {
-                "composer/composer": "^1.10.27 || ^2.7",
-                "composer/semver": "^1.7.2 || ^3.4.0",
-                "phpstan/phpstan": "^1.11",
-                "phpstan/phpstan-phpunit": "^1",
-                "symfony/phpunit-bridge": "^7.1.1",
-                "symfony/process": "^5 || ^6 || ^7"
+                "composer/composer": "^1.10.27 || ^2.7.8",
+                "composer/semver": "^1.7.2 || ^3.4.2",
+                "phpstan/phpstan": "^1.11.11",
+                "phpstan/phpstan-phpunit": "^1.4",
+                "phpunit/phpunit": "^8.5.39 || ^9.6.20",
+                "symfony/process": "^5 || ^6 || ^7.1.3"
             },
             "type": "composer-plugin",
             "extra": {
@@ -210,7 +218,6 @@
                 }
             ],
             "description": "A multi-framework Composer library installer",
-            "homepage": "https://composer.github.io/installers/",
             "keywords": [
                 "Dolibarr",
                 "Eliasis",
@@ -287,7 +294,7 @@
             ],
             "support": {
                 "issues": "https://github.com/composer/installers/issues",
-                "source": "https://github.com/composer/installers/tree/v2.3.0"
+                "source": "https://github.com/composer/installers/tree/v2.4.0"
             },
             "funding": [
                 {
@@ -297,13 +304,9 @@
                 {
                     "url": "https://github.com/composer",
                     "type": "github"
-                },
-                {
-                    "url": "https://tidelift.com/funding/github/packagist/composer/composer",
-                    "type": "tidelift"
                 }
             ],
-            "time": "2024-06-24T20:46:46+00:00"
+            "time": "2026-12-14T08:57:49+00:00"
         },
         {
             "name": "crosswind/wordpress",
@@ -752,16 +755,16 @@
         },
         {
             "name": "symfony/filesystem",
-            "version": "v6.4.44",
+            "version": "v6.4.50",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/filesystem.git",
-                "reference": "e84ffb3e77e3a7144727a0d0735d0d9cc0ca77a7"
+                "reference": "9c54f695d2fcfb0bb21c8003b7a038bc631aa2e9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/filesystem/zipball/e84ffb3e77e3a7144727a0d0735d0d9cc0ca77a7",
-                "reference": "e84ffb3e77e3a7144727a0d0735d0d9cc0ca77a7",
+                "url": "https://api.github.com/repos/symfony/filesystem/zipball/9c54f695d2fcfb0bb21c8003b7a038bc631aa2e9",
+                "reference": "9c54f695d2fcfb0bb21c8003b7a038bc631aa2e9",
                 "shasum": ""
             },
             "require": {
@@ -798,7 +801,7 @@
             "description": "Provides basic utilities for the filesystem",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/filesystem/tree/v6.4.44"
+                "source": "https://github.com/symfony/filesystem/tree/v6.4.50"
             },
             "funding": [
                 {
@@ -818,7 +821,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-08-20T20:21:47+00:00"
+            "time": "2026-11-04T08:16:31+00:00"
         },
         {
             "name": "symfony/polyfill-ctype",
@@ -1397,62 +1400,6 @@
                 }
             ],
             "time": "2026-07-28T07:33:02+00:00"
-        },
-        {
-            "name": "tburry/pquery",
-            "version": "v1.1.1",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/tburry/pquery.git",
-                "reference": "872339ffd38d261c4417ea1855428b1b4ff9abf1"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/tburry/pquery/zipball/872339ffd38d261c4417ea1855428b1b4ff9abf1",
-                "reference": "872339ffd38d261c4417ea1855428b1b4ff9abf1",
-                "shasum": ""
-            },
-            "require": {
-                "php": ">=5.3.0"
-            },
-            "require-dev": {
-                "htmlawed/htmlawed": "dev-master"
-            },
-            "type": "library",
-            "autoload": {
-                "classmap": [
-                    "IQuery.php",
-                    "gan_formatter.php",
-                    "gan_node_html.php",
-                    "gan_parser_html.php",
-                    "gan_selector_html.php",
-                    "gan_tokenizer.php",
-                    "gan_xml2array.php",
-                    "pQuery.php"
-                ]
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "LGPL-2.1"
-            ],
-            "authors": [
-                {
-                    "name": "Todd Burry",
-                    "email": "todd@vanillaforums.com",
-                    "role": "developer"
-                }
-            ],
-            "description": "A jQuery like html dom parser written in php.",
-            "keywords": [
-                "dom",
-                "ganon",
-                "php"
-            ],
-            "support": {
-                "issues": "https://github.com/tburry/pquery/issues",
-                "source": "https://github.com/tburry/pquery/tree/master"
-            },
-            "time": "2016-01-14T20:55:00+00:00"
         }
     ],
     "packages-dev": [
@@ -3101,7 +3048,7 @@
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
-        "php": ">=8.2"
+        "php": ">=8.4"
     },
     "platform-dev": {},
     "plugin-api-version": "2.9.0"

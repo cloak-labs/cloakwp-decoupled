@@ -19,6 +19,7 @@ final class ImageLibraryQueryTest extends TestCase
   {
     WpStubs::reset();
     LibraryFilters::reset();
+    add_filter('cloakwp/image-library/project_image_meta_keys', static fn(array $keys) => [...$keys, 'after_images']);
     \CloakWP\Decoupled\Media\ProjectImageLookup::flushCache();
   }
 
