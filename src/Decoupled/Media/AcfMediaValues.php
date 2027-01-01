@@ -25,7 +25,11 @@ final class AcfMediaValues
 
     $wrapper = null;
     $wrapper = static function ($value, $postId, $field) use ($original, $type, $hook, $formatter, $priority, &$wrapper) {
-      if (!defined('REST_REQUEST') || !REST_REQUEST || ($field['return_format'] ?? '') !== 'array'
+      // A saved iframe preview uses the same image formatter as the public
+      // endpoint. Validation, form rendering and other AJAX requests stay native.
+      $formatMedia = (defined('REST_REQUEST') && REST_REQUEST)
+        || (doing_action('wp_ajax_cloakwp_block_previews') && acf_get_data('acf_doing_block_preview'));
+      if (!$formatMedia || ($field['return_format'] ?? '') !== 'array'
         || !self::hasDefaultPipeline($hook, $wrapper, $formatter, $priority)
         || has_filter('acf/pre_load_attachment') || has_filter('acf/load_attachment') || has_filter('all')
         || !apply_filters('cloakwp/acf_media/optimize', true, $field, $postId)

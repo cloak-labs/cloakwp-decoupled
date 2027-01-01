@@ -30,8 +30,9 @@ to retain the previous registry behavior throughout REST setup; BlockParser's
 existing scoped index is independently controlled by
 `cloakwp/block_parser/index_acf_fields`.
 
-ACF media optimization is confined to REST requests with the standard ACF and
-CloakWP formatting callbacks. Extra media/query callbacks retain the original
+ACF media optimization runs on REST requests and while rendering a saved
+block preview in the authenticated preview action. It requires the standard ACF
+and CloakWP formatting callbacks. Extra media/query callbacks retain the original
 pipeline. To opt out explicitly, return false from `cloakwp/acf_media/optimize`.
 Attachments with ACF metadata and non-opted-in virtual fields retain their normal
 enrichment. Post-term queries retain their original pipeline when custom query

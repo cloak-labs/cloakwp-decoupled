@@ -3,7 +3,6 @@
 /** Run through wp eval-file against a local WordPress fixture site. No content writes. */
 use CloakWP\VirtualFields\VirtualField;
 
-if (!defined('REST_REQUEST')) define('REST_REQUEST', true);
 $ids = get_posts(['post_type' => 'attachment', 'post_status' => 'inherit', 'posts_per_page' => 3,
     'fields' => 'ids', 'suppress_filters' => true]);
 if (count($ids) < 2) throw new RuntimeException('At least two attachment fixtures are required.');
@@ -42,6 +41,37 @@ $compare = static function ($value, $type, $format = 'array') use ($reset, $disa
     }
     $checks++;
 };
+if (!defined('REST_REQUEST')) {
+    // Isolate the preview action from the HTTP handler in this CLI process.
+    $hook = 'wp_ajax_cloakwp_block_previews';
+    $original = $GLOBALS['wp_filter'][$hook] ?? null;
+    $preview = acf_get_data('acf_doing_block_preview');
+    $attempts = 0;
+    $track = static function ($enabled) use (&$attempts) {
+        $attempts++;
+        return $enabled;
+    };
+    unset($GLOBALS['wp_filter'][$hook]);
+    add_filter('cloakwp/acf_media/optimize', $track, 5);
+    add_action($hook, static function () use ($compare, $ids, &$attempts) {
+        acf_set_data('acf_doing_block_preview', false);
+        $compare($ids, 'gallery');
+        if ($attempts) throw new RuntimeException('Form loading must use the native pipeline.');
+        acf_set_data('acf_doing_block_preview', true);
+        $compare($ids[0], 'image');
+        $compare($ids, 'gallery');
+        if (!$attempts) throw new RuntimeException('Preview media optimization did not run.');
+    });
+    try {
+        do_action($hook);
+    } finally {
+        acf_set_data('acf_doing_block_preview', $preview);
+        remove_filter('cloakwp/acf_media/optimize', $track, 5);
+        unset($GLOBALS['wp_filter'][$hook]);
+        if ($original) $GLOBALS['wp_filter'][$hook] = $original;
+    }
+    define('REST_REQUEST', true);
+}
 foreach (['array', 'id', 'url'] as $format) {
     foreach ([$ids[0], 0, false, 'invalid', 999999999] as $value) $compare($value, 'image', $format);
     foreach ([$ids, array_reverse($ids), [$ids[0], $ids[0], 999999999, $ids[1]], [], [999999999]] as $value) $compare($value, 'gallery', $format);
