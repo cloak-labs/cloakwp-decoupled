@@ -15,6 +15,9 @@ use WP_Post;
 /** Build ACF v3 preload entries in the authenticated editor request. */
 final class SavedBlockPreviews
 {
+  /** Integrations may defer block field registration until this hook is available. */
+  public const LOAD_FIELDS = 'cloakwp/preview/load_block_fields';
+
   public static function supports(WP_Post $post): bool
   {
     // Avoid even the preload script on pages that have no CloakWP previews.
@@ -39,6 +42,8 @@ final class SavedBlockPreviews
         $GLOBALS['post'] = $post;
         setup_postdata($post);
         $attrs['id'] = $id;
+        // Both validation and preloaded forms need the schema before rendering.
+        do_action(self::LOAD_FIELDS, $attrs['name']);
         if (in_array($attrs['name'], $preloadForms, true)) {
           // Let ACF build the complete field definitions for editing.
           acf_rendered_block($attrs, '', true, $post->ID, $wp, $wp->context);

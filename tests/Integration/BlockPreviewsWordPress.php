@@ -21,6 +21,10 @@ foreach (['fixture-preview' => $callback, 'fixture-custom' => '__return_empty_st
 
 $block = '<!-- wp:acf/fixture-preview {"name":"acf/fixture-preview","data":{"label":"Saved"}} /-->';
 $fixture->post_content = '<!-- wp:group -->' . $block . '<!-- /wp:group -->';
+$loads = [];
+add_action(SavedBlockPreviews::LOAD_FIELDS, static function ($name) use (&$loads) {
+  $loads[] = $name;
+});
 $entries = SavedBlockPreviews::forPost($fixture);
 $entry = reset($entries);
 if (count($entries) !== 1 || $entry['form'] !== '' || !str_contains($entry['html'], 'block-preview-iframe')
@@ -55,6 +59,9 @@ foreach ([
     || SavedBlocks::find($fixture, $hash, 'acf/fixture-preview') !== null) {
     throw new RuntimeException('Expected native ACF handling.');
   }
+}
+if ($loads !== ['acf/fixture-preview', 'acf/fixture-preview']) {
+  throw new RuntimeException('Only the supported preview and its preloaded form should request fields.');
 }
 echo "Saved preview and fallback checks passed.\n";
 
