@@ -6,6 +6,7 @@ namespace CloakWP\Decoupled\Tests\Media;
 
 use CloakWP\Core\Media\LibraryFilter;
 use CloakWP\Core\Media\LibraryFilters;
+use CloakWP\Decoupled\ImageLibrary\ProjectImageLookup;
 use CloakWP\Decoupled\Media\ImageLibraryQuery;
 use CloakWP\Decoupled\Rest\Handlers\ListImageLibrary;
 use CloakWP\Decoupled\Rest\Handlers\ListImageLibraryFilters;
@@ -174,6 +175,26 @@ final class ImageLibraryQueryTest extends TestCase
     $this->assertSame('Baycrest', $with['items'][0]['related']['title']);
     $this->assertSame('A compact yard', $with['items'][0]['related']['subtitle']);
     $this->assertSame('/portfolio/baycrest/', $with['items'][0]['related']['href']);
+  }
+
+  public function testPublicLinksAndScatterChooseFromDifferentEligibleProjects(): void
+  {
+    foreach ([30 => 'draft', 40 => 'publish', 50 => 'publish'] as $id => $status) {
+      WpStubs::$posts[$id] = (object) [
+        'ID' => $id, 'post_type' => 'project', 'post_status' => $status,
+        'post_title' => "Project $id", 'post_content' => '',
+      ];
+    }
+    WpStubs::$postMeta[30]['after_images'] = [1, 2];
+    WpStubs::$postMeta[40]['after_images'] = [1, 3];
+    WpStubs::$postMeta[50]['after_images'] = [1];
+    $parents = [1 => 30, 3 => 50];
+    $lookup = new ProjectImageLookup();
+    self::assertSame([1 => 30, 2 => 30, 3 => 50], $lookup->projectIds([1, 2, 3], $parents));
+    $items = $lookup->attach([['id' => 1], ['id' => 2], ['id' => 3]], $parents);
+    self::assertSame('Project 40', $items[0]['related']['title'] ?? null);
+    self::assertArrayNotHasKey('related', $items[1]);
+    self::assertSame('Project 50', $items[2]['related']['title']);
   }
 
   public function testListHandlerReadsIncludeProject(): void

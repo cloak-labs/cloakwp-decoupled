@@ -236,6 +236,15 @@ to `ImageLibrary\Routes::register()`. Use the
 `cloakwp/image-library/project_subtitle_keys` filters to add portfolio gallery
 and location fields. Check the filters before upgrading an existing portfolio.
 
+[Media References](src/Decoupled/ImageLibrary/MediaReferences/README.md) can
+also run on its own. Use `CloakWP\MediaReferences\PostImages::ids($postId)`
+for one post. The image library uses the same block reader across a batch of
+projects and reads the configured image meta keys from the post cache. Drafts
+can group photos for scattering. Only published projects supply public links.
+For standalone Image Library installs, call
+`CloakWP\Decoupled\ImageLibrary\ProjectImageLookup::registerHooks()` on
+write requests to invalidate the index after saves and deletions.
+
 ### Legacy JWT machine auth
 
 Deployed frontends may still send `Authorization: Bearer $WP_JWT` from the

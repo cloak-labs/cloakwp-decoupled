@@ -13,13 +13,17 @@
     "crosswind/wordpress": "^0.1.0",
     "inpsyde/wp-context": "^1.5"
   },
+  "replace": {
+    "cloakwp/media-references": "self.version"
+  },
   "require-dev": {
     "franzl/studio": "^0.16",
     "phpunit/phpunit": "^11.0 || ^12.0"
   },
   "autoload": {
     "psr-4": {
-      "CloakWP\\Decoupled\\": "src/Decoupled/"
+      "CloakWP\\Decoupled\\": "src/Decoupled/",
+      "CloakWP\\MediaReferences\\": "src/Decoupled/ImageLibrary/MediaReferences/src/"
     }
   },
   "autoload-dev": {
