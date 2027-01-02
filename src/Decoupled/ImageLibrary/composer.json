@@ -7,9 +7,13 @@
     "php": ">=8.2",
     "cloakwp/core": "dev-main"
   },
+  "replace": {
+    "cloakwp/media-references": "self.version"
+  },
   "autoload": {
     "psr-4": {
-      "CloakWP\\Decoupled\\ImageLibrary\\": "./"
+      "CloakWP\\Decoupled\\ImageLibrary\\": "./",
+      "CloakWP\\MediaReferences\\": "MediaReferences/src/"
     }
   }
 }

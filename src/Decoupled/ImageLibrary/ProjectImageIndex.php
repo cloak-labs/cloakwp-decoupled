@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace CloakWP\Decoupled\ImageLibrary;
 
+use CloakWP\MediaReferences\ImageReferences;
+
 /**
  * Pure helpers for mapping image attachments to published portfolio projects.
  *
@@ -66,129 +68,24 @@ final class ProjectImageIndex
    */
   public static function idsFromMetaValue(mixed $value): array
   {
-    if ($value === null || $value === '' || $value === false) {
-      return [];
-    }
-
-    if (is_int($value) || (is_string($value) && is_numeric(trim($value)))) {
-      $id = (int) $value;
-
-      return $id > 0 ? [$id] : [];
-    }
-
     if (is_string($value)) {
-      $unserialized = self::maybeUnserialize($value);
-      if ($unserialized !== $value) {
-        return self::idsFromMetaValue($unserialized);
-      }
-
-      if (str_contains($value, ',')) {
-        $ids = [];
-        foreach (explode(',', $value) as $part) {
-          $id = (int) trim($part);
-          if ($id > 0) {
-            $ids[] = $id;
-          }
-        }
-
-        return $ids;
-      }
-
-      return [];
-    }
-
-    if (is_object($value)) {
-      $id = (int) ($value->ID ?? $value->id ?? 0);
-
-      return $id > 0 ? [$id] : [];
-    }
-
-    if (!is_array($value)) {
-      return [];
-    }
-
-    $ids = [];
-    foreach ($value as $item) {
-      foreach (self::idsFromMetaValue($item) as $id) {
-        $ids[] = $id;
+      $value = self::maybeUnserialize(trim($value));
+      if (is_string($value) && str_contains($value, ',')) {
+        $value = array_map('trim', explode(',', $value));
       }
     }
 
-    return array_values(array_unique($ids));
+    return ImageReferences::fromValue($value);
   }
 
   /**
    * @param list<array<string, mixed>> $blocks parse_blocks() shape
+   * @param null|callable(string, string): (array|false|null) $resolveField
    * @return list<int>
    */
-  public static function idsFromBlocks(array $blocks): array
+  public static function idsFromBlocks(array $blocks, ?callable $resolveField = null): array
   {
-    $ids = [];
-    foreach ($blocks as $block) {
-      if (!is_array($block)) {
-        continue;
-      }
-
-      $attrs = $block['attrs'] ?? [];
-      if (is_array($attrs)) {
-        if (isset($attrs['id']) && is_numeric($attrs['id'])) {
-          $id = (int) $attrs['id'];
-          if ($id > 0) {
-            $ids[] = $id;
-          }
-        }
-
-        $data = $attrs['data'] ?? null;
-        if (is_array($data)) {
-          foreach (self::idsFromAcfBlockData($data) as $id) {
-            $ids[] = $id;
-          }
-        }
-      }
-
-      $inner = $block['innerBlocks'] ?? [];
-      if (is_array($inner) && $inner !== []) {
-        foreach (self::idsFromBlocks($inner) as $id) {
-          $ids[] = $id;
-        }
-      }
-    }
-
-    return array_values(array_unique($ids));
-  }
-
-  /**
-   * @param array<string, mixed> $data
-   * @return list<int>
-   */
-  private static function idsFromAcfBlockData(array $data): array
-  {
-    $ids = [];
-    foreach ($data as $key => $value) {
-      if (is_string($key) && str_starts_with($key, '_')) {
-        continue;
-      }
-
-      if (is_array($value)) {
-        foreach (self::idsFromMetaValue($value) as $id) {
-          $ids[] = $id;
-        }
-        continue;
-      }
-
-      $keyStr = (string) $key;
-      if (
-        is_numeric($value)
-        && preg_match('/(image|images|gallery|thumbnail|photo|media)/i', $keyStr) === 1
-      ) {
-        $id = (int) $value;
-        if ($id > 0) {
-          $ids[] = $id;
-        }
-      }
-    }
-
-    return $ids;
+    return ImageReferences::fromBlocks($blocks, $resolveField, inferFieldNames: true);
   }
 
   private static function maybeUnserialize(string $value): mixed

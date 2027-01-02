@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CloakWP\Decoupled\ImageLibrary;
 
 use CloakWP\Core\Utils;
+use CloakWP\MediaReferences\PostImages;
 
 /**
  * Resolves image-library items to the portfolio project they belong to.
@@ -15,8 +16,15 @@ use CloakWP\Core\Utils;
  *
  * Cost when `include_project` or scatter-by-project is on:
  * - 1 extra column from the attachments query (`post_parent`) instead of `fields=ids`
- * - A cached reverse index of projects (2 queries on miss: posts + meta cache)
+ * - A cached reverse index built from one project query and a batch of metadata
  * Per-image lookups are in-memory after that.
+ *
+ * @phpstan-type Index array{
+ *   images: array<int, int>,
+ *   publishedImages: array<int, int>,
+ *   projects: array<int, array{title: string, subtitle?: string, href: string}>,
+ *   assignable: array<int, true>
+ * }
  */
 final class ProjectImageLookup
 {
@@ -24,9 +32,7 @@ final class ProjectImageLookup
 
   public const CACHE_TTL = 3600;
 
-  /**
-   * @var array<string, array{images: array<int, int>, projects: array<int, array{title: string, subtitle?: string, href: string}>, assignable: array<int, true>}>
-   */
+  /** @var array<string, Index> */
   private static array $memoryCache = [];
 
   private static bool $hooksRegistered = false;
@@ -38,7 +44,7 @@ final class ProjectImageLookup
    */
   public function attach(array $items, array $parents): array
   {
-    $this->registerHooks();
+    self::registerHooks();
 
     if ($items === []) {
       return $items;
@@ -79,7 +85,7 @@ final class ProjectImageLookup
    */
   public function projectIds(array $imageIds, array $parents): array
   {
-    $this->registerHooks();
+    self::registerHooks();
 
     return $this->resolveIds($imageIds, $parents, $this->index());
   }
@@ -87,24 +93,13 @@ final class ProjectImageLookup
   /**
    * @param list<int> $imageIds
    * @param array<int, int> $parents
-   * @param array{images: array<int, int>, projects: array<int, array{title: string, subtitle?: string, href: string}>, assignable?: array<int, true>} $index
+   * @param Index $index
    * @return array<int, int>
    */
   private function resolveIds(array $imageIds, array $parents, array $index, bool $publishedOnly = false): array
   {
-    $assignable = [];
-    if (!$publishedOnly && isset($index['assignable']) && is_array($index['assignable'])) {
-      foreach ($index['assignable'] as $projectId => $ok) {
-        if ($ok) {
-          $assignable[(int) $projectId] = true;
-        }
-      }
-    }
-    if ($assignable === []) {
-      foreach (array_keys($index['projects']) as $projectId) {
-        $assignable[(int) $projectId] = true;
-      }
-    }
+    $assignable = $publishedOnly ? array_fill_keys(array_keys($index['projects']), true) : $index['assignable'];
+    $images = $publishedOnly ? $index['publishedImages'] : $index['images'];
 
     $out = [];
     foreach ($imageIds as $imageId) {
@@ -116,7 +111,7 @@ final class ProjectImageLookup
       $projectId = ProjectImageIndex::resolveProjectId(
         $imageId,
         (int) ($parents[$imageId] ?? 0),
-        $index['images'],
+        $images,
         $assignable,
       );
       if ($projectId !== null) {
@@ -135,13 +130,13 @@ final class ProjectImageLookup
     }
   }
 
-  public static function flushCacheForPost(mixed $postId = null): void
+  public static function flushCacheForPost(mixed $postId = null, ?object $post = null): void
   {
     $id = (int) $postId;
     if ($id <= 0) {
       return;
     }
-    $post = function_exists('get_post') ? get_post($id) : null;
+    $post ??= function_exists('get_post') ? get_post($id) : null;
     if (!is_object($post)) {
       return;
     }
@@ -151,9 +146,7 @@ final class ProjectImageLookup
     }
   }
 
-  /**
-   * @return array{images: array<int, int>, projects: array<int, array{title: string, subtitle?: string, href: string}>}
-   */
+  /** @return Index */
   private function index(): array
   {
     $key = self::cacheKey();
@@ -163,7 +156,7 @@ final class ProjectImageLookup
 
     if (function_exists('wp_cache_get')) {
       $cached = wp_cache_get($key, self::CACHE_GROUP);
-      if (is_array($cached) && isset($cached['images'], $cached['projects'], $cached['assignable'])) {
+      if (is_array($cached) && isset($cached['images'], $cached['publishedImages'], $cached['projects'], $cached['assignable'])) {
         self::$memoryCache[$key] = $cached;
 
         return $cached;
@@ -179,9 +172,7 @@ final class ProjectImageLookup
     return $built;
   }
 
-  /**
-   * @return array{images: array<int, int>, projects: array<int, array{title: string, subtitle?: string, href: string}>, assignable: array<int, true>}
-   */
+  /** @return Index */
   private function buildIndex(): array
   {
     $projects = $this->projectPosts();
@@ -195,7 +186,8 @@ final class ProjectImageLookup
     }
     $summaries = [];
     $projectImageIds = [];
-    $assignable = [];
+    $metaKeys = $projectIds ? self::imageMetaKeys() : [];
+    $resolveField = PostImages::fieldResolver();
 
     foreach ($projects as $project) {
       $id = (int) ($project->ID ?? 0);
@@ -203,57 +195,33 @@ final class ProjectImageLookup
         continue;
       }
 
-      $assignable[$id] = true;
-      $projectImageIds[$id] = [];
-      if ((string) ($project->post_status ?? '') !== 'publish') {
-        continue;
+      if (($project->post_status ?? '') === 'publish') {
+        $summary = $this->summaryFor($project);
+        if ($summary !== null) {
+          $summaries[$id] = $summary;
+        }
       }
 
-      $summary = $this->summaryFor($project);
-      if ($summary !== null) {
-        $summaries[$id] = $summary;
-      }
-    }
-
-    if ($projectImageIds === []) {
-      return ['images' => [], 'projects' => [], 'assignable' => []];
-    }
-
-    $projectIds = array_keys($projectImageIds);
-
-    $metaKeys = self::imageMetaKeys();
-    foreach ($projectIds as $projectId) {
+      // The library already queried image attachments. Avoid a child query,
+      // ACF post load or attachment validation for every project in the index.
       $ids = [];
       foreach ($metaKeys as $metaKey) {
-        $value = function_exists('get_post_meta') ? get_post_meta($projectId, $metaKey, true) : null;
-        foreach (ProjectImageIndex::idsFromMetaValue($value) as $imageId) {
-          $ids[] = $imageId;
-        }
+        $value = function_exists('get_post_meta') ? get_post_meta($id, $metaKey, true) : null;
+        array_push($ids, ...ProjectImageIndex::idsFromMetaValue($value));
       }
-
-      $content = '';
-      foreach ($projects as $project) {
-        if ((int) ($project->ID ?? 0) === $projectId) {
-          $content = (string) ($project->post_content ?? '');
-          break;
-        }
-      }
+      $content = (string) ($project->post_content ?? '');
       if ($content !== '' && function_exists('parse_blocks')) {
-        $blocks = parse_blocks($content);
-        if (is_array($blocks)) {
-          foreach (ProjectImageIndex::idsFromBlocks($blocks) as $imageId) {
-            $ids[] = $imageId;
-          }
-        }
+        array_push($ids, ...ProjectImageIndex::idsFromBlocks(parse_blocks($content), $resolveField));
       }
-
-      $projectImageIds[$projectId] = array_values(array_unique($ids));
+      $projectImageIds[$id] = $ids;
     }
 
+    // The lowest ID wins in each scope. A draft must never mask a public link.
     return [
       'images' => ProjectImageIndex::imageToProjectMap($projectImageIds),
+      'publishedImages' => ProjectImageIndex::imageToProjectMap(array_intersect_key($projectImageIds, $summaries)),
       'projects' => $summaries,
-      'assignable' => $assignable,
+      'assignable' => array_fill_keys(array_keys($projectImageIds), true),
     ];
   }
 
@@ -359,14 +327,14 @@ final class ProjectImageLookup
     return '';
   }
 
-  private function registerHooks(): void
+  public static function registerHooks(): void
   {
     if (self::$hooksRegistered || !function_exists('add_action')) {
       return;
     }
     self::$hooksRegistered = true;
-    add_action('save_post', [self::class, 'flushCacheForPost']);
-    add_action('deleted_post', [self::class, 'flushCacheForPost']);
+    add_action('save_post', [self::class, 'flushCacheForPost'], 10, 2);
+    add_action('deleted_post', [self::class, 'flushCacheForPost'], 10, 2);
   }
 
   /**
@@ -447,7 +415,7 @@ final class ProjectImageLookup
   {
     $blogId = function_exists('get_current_blog_id') ? (int) get_current_blog_id() : 1;
 
-    return 'cloakwp_project_image_index_v3_' . $blogId;
+    return 'cloakwp_project_image_index_v4_' . $blogId;
   }
 
   private static function plainText(string $value): string

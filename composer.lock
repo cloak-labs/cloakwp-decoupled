@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a8889b926c49c7fe79ea1df3b8dc46b5",
+    "content-hash": "83edf7279d67171c811d810e627aba4c",
     "packages": [
         {
             "name": "cloakwp/block-parser",

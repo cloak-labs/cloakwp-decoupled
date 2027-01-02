@@ -676,7 +676,8 @@ if (!function_exists('get_permalink')) {
 if (!function_exists('parse_blocks')) {
   function parse_blocks($content): array
   {
-    return [];
+    $blocks = json_decode((string) $content, true);
+    return is_array($blocks) ? $blocks : [];
   }
 }
 
