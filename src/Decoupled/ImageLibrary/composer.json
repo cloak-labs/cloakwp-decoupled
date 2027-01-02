@@ -5,15 +5,12 @@
   "license": "LGPL-3.0-only",
   "require": {
     "php": ">=8.2",
-    "cloakwp/core": "dev-main"
-  },
-  "replace": {
-    "cloakwp/media-references": "self.version"
+    "cloakwp/core": "dev-main",
+    "cloakwp/media-references": "^0.1.0"
   },
   "autoload": {
     "psr-4": {
-      "CloakWP\\Decoupled\\ImageLibrary\\": "./",
-      "CloakWP\\MediaReferences\\": "MediaReferences/src/"
+      "CloakWP\\Decoupled\\ImageLibrary\\": "./"
     }
   }
 }

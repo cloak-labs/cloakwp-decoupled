@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- Use the bundled `cloakwp/media-references` library to find images in saved blocks, ACF fields or a whole WordPress post.
+- Use `cloakwp/media-references` to find images in saved blocks, ACF fields or a whole WordPress post.
 - Restore `/cloakwp/options` and `/cloakwp/options/{option_slug}` as aliases of `/cloakwp/globals` so ISR deploys still calling the pre-2.0 path keep receiving site-wide fields.
 - Contract tests covering `/globals` vs `/options` payload parity, empty/unexposed error codes, nested ACF shapes, and the legacy `option_slug` parameter.
 - GitHub Actions workflow at `.github/workflows/test.yml` (globals contract + PHPUnit).
